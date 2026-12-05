@@ -5,6 +5,9 @@ const MANIFEST_URL =
   "https://raw.githubusercontent.com/brickbots/PiFinder/nixos-manifest/update-manifest.json";
 const API = "https://api.github.com";
 const MANIFEST_REPO = "brickbots/PiFinder";
+// The update list has PRs of brickbots/PiFinder. Their code is often on a
+// branch of the mrosseel/PiFinder fork. Labels name the owner of both.
+const MANIFEST_OWNER = MANIFEST_REPO.split("/")[0];
 const CACHE_SECONDS = 600;
 const BRANCH_COMMITS = 30;
 const CHANNELS = ["stable", "beta", "unstable"];
@@ -239,8 +242,8 @@ function buildRow(entry, previous, channel, ctx) {
 
   let sourceLink;
   if (entry.kind === "pr") {
-    sourceLink = `<a href="https://github.com/${MANIFEST_REPO}/pull/${entry.number}">pull request #${entry.number}</a>`
-      + ` from <a href="https://github.com/${esc(repo)}/tree/${esc(entry.source_ref)}"><code>${esc(entry.source_ref)}</code></a>`;
+    sourceLink = `<a href="https://github.com/${MANIFEST_REPO}/pull/${entry.number}">pull request ${MANIFEST_OWNER}#${entry.number}</a>`
+      + ` from the branch <a href="https://github.com/${esc(repo)}/tree/${esc(entry.source_ref)}"><code>${esc(repoOwner(repo))}:${esc(entry.source_ref)}</code></a>`;
   } else if (entry.kind === "release") {
     const page = release?.html_url || `https://github.com/${MANIFEST_REPO}/releases/tag/${encodeURIComponent(entry.label)}`;
     sourceLink = `<a href="${esc(page)}">release ${esc(entry.label)}</a> from <code>${esc(repo)}</code>`;
@@ -271,7 +274,7 @@ function buildRow(entry, previous, channel, ctx) {
   const imgCell = img
     ? `<a class="img-link" href="${esc(img.url)}" title="Download the SD card image">${img.size ? esc(formatSize(img.size)) : "image"}</a>`
     : "";
-  const sub = entry.kind === "pr" ? `#${entry.number} · ${entry.source_ref}` : entry.kind === "trunk" ? entry.label : entry.title || "";
+  const sub = entry.kind === "pr" ? `${MANIFEST_OWNER}#${entry.number} · ${repoOwner(repo)}:${entry.source_ref}` : entry.kind === "trunk" ? entry.label : entry.title || "";
   const node = el(`
     <details class="row${entry.available === false ? " gone" : ""}" id="${esc(anchor(entry))}" data-tab="${channel}">
       <summary>
@@ -541,7 +544,7 @@ function renderLatest(channels, manifest) {
   const gen = validDate(manifest.generated_at);
   document.getElementById("latest").innerHTML = [
     item(`Latest release · ${rel?.channel || ""}`, rel, rel?.label),
-    item("Latest test build", test, test && `#${test.number} ${test.title || ""}`),
+    item("Latest test build", test, test && `${MANIFEST_OWNER}#${test.number} ${test.title || ""}`),
     gen ? `<div class="latest-item"><span class="what">Update list changed</span>
       <span class="date">${esc(colFmt.format(gen))}</span> <span class="rel">${esc(relative(gen))}</span></div>` : "",
   ].join("");
@@ -553,7 +556,7 @@ function renderRecent(channels) {
     .sort((a, b) => Date.parse(b.e.built_at) - Date.parse(a.e.built_at))
     .slice(0, RECENT_COUNT);
   document.getElementById("recent").innerHTML = all.map(({ e, c }) => `<li><a href="#${esc(anchor(e))}">
-      <span class="r-name">${esc(e.kind === "pr" ? `#${e.number} ${e.title || ""}` : e.label)}</span>
+      <span class="r-name">${esc(e.kind === "pr" ? `${MANIFEST_OWNER}#${e.number} ${e.title || ""}` : e.label)}</span>
       <span class="r-age">${esc(relative(new Date(e.built_at)))}</span>
       <span class="r-meta">${esc(KIND_NAMES[e.kind] || e.kind)} · ${c}${e.source_sha ? ` · ${esc(e.source_sha.slice(0, 7))}` : ""}</span>
     </a></li>`).join("");
@@ -570,6 +573,11 @@ const EDGE_ORDER = { base: 0, contains: 1, text: 2 };
 function prHref(k) {
   const [repo, n] = k.split("#");
   return `https://github.com/${repo}/pull/${n}`;
+}
+
+// "mrosseel/PiFinder" -> "mrosseel"
+function repoOwner(repo) {
+  return String(repo || "").split("/")[0];
 }
 
 // "brickbots/PiFinder#379" -> "brickbots#379"
@@ -725,7 +733,7 @@ function stackGraph(stacks, open, parents, children, builds, byUpdate) {
 function prChip(k, pr, builds) {
   const st = nodeState(pr, builds);
   return `<button type="button" class="chip st-${st}" data-k="${esc(k)}" title="${esc(prShort(k))} ${esc(pr.title)}">
-    <span class="ck">${esc(prShort(k).replace("brickbots", "b").replace("mrosseel", "m"))}</span>
+    <span class="ck">${esc(prShort(k))}</span>
     <span class="ct">${esc(cut(pr.title, 46))}</span>
     <span class="ca">${esc([STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · "))}</span>
   </button>`;
@@ -792,7 +800,7 @@ function renderPrs(data, channels) {
       <div class="chips">${stale.map((k) => prChip(k, open[k], builds)).join("")}</div></details>` : ""}
     ${closed.length ? `<h3 class="group-h">Builds of closed PRs <span>${closed.length} still in the update list</span></h3>
       <div class="chips">${closed.map(({ e, pr }) => `<a class="chip st-${pr.state}" href="#${esc(anchor(e))}" title="${esc(pr.title)}">
-        <span class="ck">b#${e.number}</span><span class="ct">${esc(cut(pr.title, 46))}</span>
+        <span class="ck">${MANIFEST_OWNER}#${e.number}</span><span class="ct">${esc(cut(pr.title, 46))}</span>
         <span class="ca">${esc(pr.state)} ${esc(shortAge(pr.merged_at || pr.closed_at))}</span></a>`).join("")}</div>` : ""}
   </div>`));
 
@@ -1255,9 +1263,13 @@ const screen = {
       } else if (name === "down") {
         if (this.focus === "channel" && entries.length) { this.focus = "list"; this.li = 0; this.off = 0; }
         else if (this.focus === "list" && this.li < entries.length - 1) this.li += 1;
-      } else if (name === "right") {
+      } else if (name === "left" && this.focus === "list") {
+        // The PiFinder leaves the menu here. The web copy goes back to the channel line.
+        this.focus = "channel";
+      } else if (name === "right" || name === "left") {
         if (this.focus === "channel") {
-          this.ci = (this.ci + 1) % CHANNELS.length;
+          const step = name === "right" ? 1 : CHANNELS.length - 1;
+          this.ci = (this.ci + step) % CHANNELS.length;
           this.li = 0;
           this.off = 0;
           this.onChannel?.(CHANNELS[this.ci]);
