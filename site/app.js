@@ -621,6 +621,116 @@ function prRow(k, pr, depth, via, also, builds) {
   </div>`;
 }
 
+// "3d", "5w", "4mo", "2y": the age of an update, short enough for a graph node.
+function shortAge(iso) {
+  const days = Math.max(0, (Date.now() - Date.parse(iso)) / 86400e3);
+  if (days < 1) return `${Math.max(1, Math.round(days * 24))}h`;
+  if (days < 14) return `${Math.round(days)}d`;
+  if (days < 60) return `${Math.round(days / 7)}w`;
+  if (days < 730) return `${Math.round(days / 30.4)}mo`;
+  return `${Math.round(days / 365)}y`;
+}
+
+function cut(text, n) {
+  return text.length > n ? `${text.slice(0, n - 1)}…` : text;
+}
+
+// The PR is "old" when it had no update for this many days.
+const STALE_DAYS = 90;
+
+function isStale(pr) {
+  return Date.now() - Date.parse(pr.updated_at) > STALE_DAYS * 86400e3;
+}
+
+// The state of a node: the build of the PR, else draft or stale.
+function nodeState(pr, builds) {
+  const b = pr.repo === MANIFEST_REPO ? builds.get(pr.number) : null;
+  if (b) return b.source_sha === pr.head_sha ? "built" : "oldbuild";
+  if (pr.draft) return "draft";
+  return isStale(pr) ? "stale" : "plain";
+}
+
+const STATE_TEXT = { built: "built", oldbuild: "old build", draft: "draft", stale: "", plain: "" };
+
+// The stacks as a graph: one column for each level, the base branch on the
+// left. A PR is on the same line as its first child. An edge from a second
+// parent is a thin line.
+const G = { branchW: 104, nodeW: 232, gap: 30, nodeH: 36, rowH: 44, groupGap: 14 };
+
+function stackGraph(stacks, open, parents, children, builds, byUpdate) {
+  const pos = {};
+  const groups = new Map();
+  for (const k of stacks) {
+    const target = `${open[k].repo.split("/")[0]}:${open[k].base}`;
+    if (!groups.has(target)) groups.set(target, []);
+    groups.get(target).push(k);
+  }
+  const colX = (depth) => G.branchW + G.gap + depth * (G.nodeW + G.gap);
+  let y = 0;
+  let maxDepth = 0;
+  const place = (k, depth) => {
+    pos[k] = { x: colX(depth), y };
+    maxDepth = Math.max(maxDepth, depth);
+    const kids = (children[k] || []).filter((c) => !pos[c]).sort(byUpdate);
+    if (!kids.length) y += G.rowH;
+    kids.forEach((c) => place(c, depth + 1));
+  };
+  const branches = [];
+  for (const [target, roots] of groups) {
+    branches.push({ target, y, roots });
+    roots.forEach((k) => place(k, 0));
+    y += G.groupGap;
+  }
+
+  const mid = (p) => p.y + G.nodeH / 2;
+  const curve = (x1, y1, x2, y2, cls, tip) => `<path class="edge ${cls}" d="M${x1} ${y1} C${x1 + G.gap / 2} ${y1}, ${x2 - G.gap / 2} ${y2}, ${x2} ${y2}">${tip ? `<title>${esc(tip)}</title>` : ""}</path>`;
+
+  const lines = [];
+  for (const b of branches) {
+    for (const k of b.roots) lines.push(curve(G.branchW, b.y + G.nodeH / 2, pos[k].x, mid(pos[k]), "base"));
+  }
+  for (const [k, es] of Object.entries(parents)) {
+    if (!pos[k]) continue;
+    es.forEach((e, i) => {
+      const p = pos[e.to];
+      if (!p) return;
+      lines.push(curve(p.x + G.nodeW, mid(p), pos[k].x, mid(pos[k]), `${e.kind}${i ? " second" : ""}`, `${prShort(k)} ${edgeText(e)}`));
+    });
+  }
+
+  const nodes = Object.entries(pos).map(([k, p]) => {
+    const pr = open[k];
+    const st = nodeState(pr, builds);
+    const right = [STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · ");
+    return `<g class="node st-${st}" data-k="${esc(k)}" transform="translate(${p.x} ${p.y})" tabindex="0">
+      <title>${esc(prShort(k))} ${esc(pr.title)}</title>
+      <rect width="${G.nodeW}" height="${G.nodeH}" rx="4"/>
+      <text class="nk" x="8" y="14">${esc(prShort(k))}</text>
+      <text class="ns" x="${G.nodeW - 8}" y="14" text-anchor="end">${esc(right)}</text>
+      <text class="nt" x="8" y="29">${esc(cut(pr.title, 34))}</text>
+    </g>`;
+  });
+  const branchNodes = branches.map((b) => `<g class="branch" transform="translate(0 ${b.y})">
+      <rect width="${G.branchW}" height="${G.nodeH}" rx="4"/>
+      <text x="${G.branchW / 2}" y="${G.nodeH / 2 + 4}" text-anchor="middle">${esc(b.target)}</text>
+    </g>`);
+
+  const w = colX(maxDepth) + G.nodeW + 2;
+  const h = Math.max(y - G.groupGap, G.nodeH) + 2;
+  return `<div class="graph-wrap"><svg class="graph" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="PR stacks">
+    ${lines.join("")}${branchNodes.join("")}${nodes.join("")}
+  </svg></div>`;
+}
+
+function prChip(k, pr, builds) {
+  const st = nodeState(pr, builds);
+  return `<button type="button" class="chip st-${st}" data-k="${esc(k)}" title="${esc(prShort(k))} ${esc(pr.title)}">
+    <span class="ck">${esc(prShort(k).replace("brickbots", "b").replace("mrosseel", "m"))}</span>
+    <span class="ct">${esc(cut(pr.title, 46))}</span>
+    <span class="ca">${esc([STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · "))}</span>
+  </button>`;
+}
+
 function renderPrs(data, channels) {
   const list = document.querySelector('[data-list="prs"]');
   if (!data) {
@@ -641,7 +751,7 @@ function renderPrs(data, channels) {
     if (!open[e.from] || !open[e.to]) continue;
     (parents[e.from] ||= []).push(e);
   }
-  // A PR with more than one parent shows under the first: base, then contains, then text.
+  // A PR with more than one parent shows after the first: base, then contains, then text.
   for (const [k, es] of Object.entries(parents)) {
     es.sort((a, b) => EDGE_ORDER[a.kind] - EDGE_ORDER[b.kind]);
     (children[es[0].to] ||= []).push(k);
@@ -650,16 +760,8 @@ function renderPrs(data, channels) {
   const roots = Object.keys(open).filter((k) => !parents[k]);
   const stacks = roots.filter((k) => children[k]).sort(byUpdate);
   const single = roots.filter((k) => !children[k]).sort(byUpdate);
-
-  const seen = new Set();
-  const tree = (k, depth) => {
-    if (seen.has(k)) return "";
-    seen.add(k);
-    const [via, ...also] = parents[k] || [];
-    return prRow(k, open[k], depth, via, also, builds)
-      + (children[k] || []).sort(byUpdate).map((c) => tree(c, depth + 1)).join("");
-  };
-  const head = `<div class="pr-head"><span>Pull request</span><span>State</span><span title="Commits ahead and behind the base branch">Commits</span><span>Updated</span></div>`;
+  const recent = single.filter((k) => !isStale(open[k]));
+  const stale = single.filter((k) => isStale(open[k]));
 
   // Builds in the update list whose PR is closed or merged.
   const closed = [];
@@ -667,25 +769,58 @@ function renderPrs(data, channels) {
     for (const e of channels[c]) {
       if (e.kind !== "pr") continue;
       const pr = data.prs[`${MANIFEST_REPO}#${e.number}`];
-      if (pr && pr.state !== "open") closed.push({ e, pr, c });
+      if (pr && pr.state !== "open") closed.push({ e, pr });
     }
   }
 
   list.replaceChildren(el(`<div>
-    <h3 class="group-h">Stacks <span>${stacks.length}</span></h3>
-    ${head}${stacks.map((k) => `<div class="stack">${tree(k, 0)}</div>`).join("")}
-    ${closed.length ? `<h3 class="group-h">Builds of closed PRs <span>${closed.length}</span></h3>
-      <p class="explain">The update list still offers these builds, but their pull requests are closed.</p>
-      <div class="closed-builds">${closed.map(({ e, pr, c }) => `<div class="pr-row">
-        <span class="pr-name">${prLink(`${MANIFEST_REPO}#${e.number}`)} <span class="pr-title">${esc(pr.title)}</span>
-          <span class="sub"><a href="#${esc(anchor(e))}">build ${esc(e.label)}</a> in ${esc(c)}</span></span>
-        <span class="pr-pills"><span class="pill ${pr.state === "merged" ? "merged" : "closed"}">${esc(pr.state)}</span></span>
-        <span class="pr-counts"></span>
-        <span class="pr-date">${cell(pr.merged_at || pr.closed_at)}</span>
-      </div>`).join("")}</div>` : ""}
-    <h3 class="group-h">Other open PRs <span>${single.length}</span></h3>
-    ${head}${single.map((k) => tree(k, 0)).join("")}
+    <h3 class="group-h">Stacks <span>${stacks.length} stacks, ${Object.keys(open).length - single.length} PRs</span></h3>
+    <p class="legend">
+      <span class="lg base"></span>targets the branch
+      <span class="lg contains"></span>holds the commits
+      <span class="lg text"></span>named in the text
+      <span class="lb st-built"></span>build is current
+      <span class="lb st-oldbuild"></span>build is old
+      <span class="lb st-draft"></span>draft
+      <span class="lb st-stale"></span>no update in ${STALE_DAYS} days
+    </p>
+    ${stackGraph(stacks, open, parents, children, builds, byUpdate)}
+    <div class="pr-detail" hidden></div>
+    <h3 class="group-h">Other open PRs <span>${recent.length} updated in the last ${STALE_DAYS} days</span></h3>
+    <div class="chips">${recent.map((k) => prChip(k, open[k], builds)).join("")}</div>
+    ${stale.length ? `<details class="older"><summary>${stale.length} PRs with no update in ${STALE_DAYS} days</summary>
+      <div class="chips">${stale.map((k) => prChip(k, open[k], builds)).join("")}</div></details>` : ""}
+    ${closed.length ? `<h3 class="group-h">Builds of closed PRs <span>${closed.length} still in the update list</span></h3>
+      <div class="chips">${closed.map(({ e, pr }) => `<a class="chip st-${pr.state}" href="#${esc(anchor(e))}" title="${esc(pr.title)}">
+        <span class="ck">b#${e.number}</span><span class="ct">${esc(cut(pr.title, 46))}</span>
+        <span class="ca">${esc(pr.state)} ${esc(shortAge(pr.merged_at || pr.closed_at))}</span></a>`).join("")}</div>` : ""}
   </div>`));
+
+  // A click on a node or a chip shows the PR under the graph.
+  const detail = list.querySelector(".pr-detail");
+  const show = (k) => {
+    list.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
+    list.querySelectorAll(`[data-k="${CSS.escape(k)}"]`).forEach((n) => n.classList.add("sel"));
+    const [via, ...also] = parents[k] || [];
+    const kids = Object.entries(parents).filter(([, es]) => es.some((e) => e.to === k)).map(([c]) => c);
+    detail.hidden = false;
+    detail.innerHTML = prRow(k, open[k], 0, via, also, builds)
+      + (kids.length ? `<p class="sub-list">Needed by: ${kids.map(prLink).join(", ")}</p>` : "");
+    // Under the chips of the PR, or under the graph.
+    const chip = list.querySelector(`.chip[data-k="${CSS.escape(k)}"]`);
+    (chip ? chip.parentElement : list.querySelector(".graph-wrap")).after(detail);
+  };
+  list.onclick = (ev) => {
+    const hit = ev.target.closest("[data-k]");
+    if (hit && open[hit.dataset.k]) show(hit.dataset.k);
+  };
+  list.onkeydown = (ev) => {
+    const hit = ev.target.closest(".node[data-k]");
+    if (hit && (ev.key === "Enter" || ev.key === " ")) {
+      ev.preventDefault();
+      show(hit.dataset.k);
+    }
+  };
 }
 
 // The filters of the Releases tab: the gaps between branches and releases,
@@ -713,7 +848,7 @@ function releaseFilters(cols) {
     if (c.kind !== "release") return;
     const prev = cols.slice(i + 1).find((p) => p.kind === "release" && p.line === c.line);
     filters.push({
-      id: `new-${c.id}`, col: c.id, label: `New in ${c.label}${prev ? ` (since ${prev.label})` : ""}`,
+      id: `new-${c.id}`, col: c.id, prev, label: `New in ${c.label}${prev ? ` (since ${prev.label})` : ""}`,
       test: (s) => s.has(c.id) && !(prev && s.has(prev.id)),
     });
   });
@@ -739,6 +874,29 @@ function renderReleases(data) {
   const select = document.getElementById("rel-filter");
   const find = document.getElementById("rel-find");
   select.innerHTML = filters.map((f) => `<option value="${esc(f.id)}">${esc(f.label)}</option>`).join("");
+  const counts = Object.fromEntries(filters.map((f) => [f.id, rows.filter((r) => f.test(r.set)).length]));
+
+  // The summary: the gaps as numbers, and each release line from old to new
+  // with the number of PRs that each release added.
+  const gaps = filters.filter((f) => !f.col && f.id !== "all");
+  const lines = [...new Set(cols.filter((c) => c.kind === "release").map((c) => c.line))];
+  const summary = document.getElementById("rel-summary");
+  summary.innerHTML = `<div class="gaps">${gaps.map((f) => `<button type="button" class="gap" data-f="${esc(f.id)}">
+      <span class="gn${counts[f.id] ? "" : " zero"}">${counts[f.id]}</span><span class="gl">${esc(f.label)}</span></button>`).join("")}</div>
+    ${lines.map((line) => `<div class="line"><span class="line-name">${esc(line)}</span>${cols
+      .filter((c) => c.kind === "release" && c.line === line).reverse()
+      .map((c) => `<button type="button" class="step" data-f="new-${esc(c.id)}" title="${esc(c.label)}, ${esc(shortDate(c.date))}">
+        <span class="sl">${esc(colLabel(c))}</span>${filters.find((f) => f.col === c.id).prev
+          ? `<span class="sn">+${counts[`new-${c.id}`]}</span>` : ""}</button>`)
+      .join(`<span class="arrow">›</span>`)}</div>`).join("")}`;
+  summary.onclick = (ev) => {
+    const b = ev.target.closest("[data-f]");
+    if (!b) return;
+    select.value = b.dataset.f;
+    draw();
+  };
+  // Start with the first gap that has PRs.
+  select.value = (gaps.find((f) => counts[f.id]) || filters[0]).id;
 
   // Group headers: the branches, then one group per major version.
   const groups = [];
@@ -750,6 +908,7 @@ function renderReleases(data) {
 
   const draw = () => {
     const f = filters.find((x) => x.id === select.value) || filters[0];
+    summary.querySelectorAll("[data-f]").forEach((b) => b.classList.toggle("on", b.dataset.f === f.id));
     const q = find.value.trim().toLowerCase();
     const shown = rows.filter((r) => f.test(r.set)
       && (!q || r.pr.title.toLowerCase().includes(q) || prShort(r.k).includes(q) || `#${r.pr.number}` === q || String(r.pr.number) === q));
@@ -758,12 +917,12 @@ function renderReleases(data) {
       data-col="${esc(c.id)}" title="${esc(c.label)} · ${esc(c.sha.slice(0, 7))} · ${esc(shortDate(c.date))}">${esc(colLabel(c))}</th>`).join("");
     list.replaceChildren(el(`<div class="matrix-wrap"><table class="matrix">
       <thead>
-        <tr><th></th>${groups.map((g) => `<th class="grp" colspan="${g.n}">${esc(g.name)}</th>`).join("")}</tr>
-        <tr><th class="pr-col">Pull request</th>${th}</tr>
+        <tr><th></th><th></th>${groups.map((g) => `<th class="grp" colspan="${g.n}">${esc(g.name)}</th>`).join("")}</tr>
+        <tr><th class="pr-col">Pull request</th><th class="pr-col">Merged</th>${th}</tr>
       </thead>
       <tbody>${shown.map((r) => `<tr>
-        <td class="pr-col">${prLink(r.k)} <span class="pr-title">${esc(r.pr.title)}</span>
-          <span class="when">${esc(shortDate(r.pr.merged_at))}</span></td>
+        <td class="pr-col"><div class="one-line" title="${esc(r.pr.title)}">${prLink(r.k)} <span class="pr-title">${esc(r.pr.title)}</span></div></td>
+        <td class="when">${esc(shortDate(r.pr.merged_at))}</td>
         ${cols.map((c) => `<td class="${r.set.has(c.id) ? "in" : ""}${c.id === f.col ? " hl" : ""}">${r.set.has(c.id) ? "●" : ""}</td>`).join("")}
       </tr>`).join("")}</tbody>
     </table></div>`));
