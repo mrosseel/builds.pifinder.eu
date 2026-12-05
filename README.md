@@ -34,6 +34,11 @@ There is no build step and no server code. The browser of the reader loads:
 
 So the page is always current. It needs no deploy when a new build comes out.
 
+The Raspberry Pi OS images are on CloudFront, which sends no CORS header. The
+vhost has a `/img-size/` route that passes only HEAD requests to CloudFront, so
+the page can read the image size. A 403 or 404 there marks the image as
+removed.
+
 GitHub allows 60 API requests per hour for each IP address without a login.
 A page load uses 2 requests. Each opened change list uses 1. The page keeps API
 answers for 10 minutes in `sessionStorage`. If GitHub refuses, the page still

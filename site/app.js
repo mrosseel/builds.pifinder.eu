@@ -267,6 +267,10 @@ function buildRow(entry, previous, channel, ctx) {
       + (entry.migration_v2_sha256_url ? `, <a href="${esc(entry.migration_v2_sha256_url)}">SHA-256</a>` : "")],
   ].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 
+  const img = release ? imageOf(release) : null;
+  const imgCell = img
+    ? `<a class="img-link" href="${esc(img.url)}" title="Download the SD card image">${img.size ? esc(formatSize(img.size)) : "image"}</a>`
+    : "";
   const sub = entry.kind === "pr" ? `#${entry.number} · ${entry.source_ref}` : entry.kind === "trunk" ? entry.label : entry.title || "";
   const node = el(`
     <details class="row${entry.available === false ? " gone" : ""}" id="${esc(anchor(entry))}" data-tab="${channel}">
@@ -275,6 +279,7 @@ function buildRow(entry, previous, channel, ctx) {
         <span class="c-name"><span class="name">${esc(buildName(entry, pr))}</span><span class="sub">${esc(sub)}</span></span>
         <span class="c-built">${cell(built)}</span>
         <span class="c-src">${esc(entry.source_ref || "")}${sha ? ` @ ${esc(sha.slice(0, 7))}` : ""}</span>
+        <span class="c-img">${imgCell}</span>
       </summary>
       <div class="row-body">
         <dl class="meta">
@@ -282,6 +287,7 @@ function buildRow(entry, previous, channel, ctx) {
             ${prState(pr)} ${entry.available === false ? `<span class="pill closed">not installable</span>` : ""}</dd>
           <dt>Built</dt><dd>${when(built) || "Time not known"}</dd>
           <dt>Source</dt><dd>${sourceLink}${sha ? ` at <a href="https://github.com/${esc(repo)}/commit/${esc(sha)}"><code>${esc(sha.slice(0, 7))}</code></a>` : ""}</dd>
+          ${img ? `<dt>SD card image</dt><dd><a href="${esc(img.url)}">Download</a>${img.size ? ` (${esc(formatSize(img.size))})` : ""}${img.sha ? `, <a href="${esc(img.sha)}">SHA-256</a>` : ""}</dd>` : ""}
           ${pr ? `<dt>Author</dt><dd><a href="${esc(pr.user.html_url)}">${esc(pr.user.login)}</a>, last update ${when(pr.updated_at)}</dd>` : ""}
         </dl>
         ${shortText ? `<p class="summary">${esc(shortText)}</p>` : ""}
@@ -326,7 +332,7 @@ function renderChannel(name, entries, ctx) {
       : "No builds in this channel."}</p>`));
     return;
   }
-  list.append(el(`<div class="thead"><span>Kind</span><span>Build</span><span>Built</span><span>Source</span></div>`));
+  list.append(el(`<div class="thead"><span>Kind</span><span>Build</span><span>Built</span><span>Source</span><span>SD image</span></div>`));
   const releases = entries.filter((e) => e.kind === "release");
   for (const entry of entries) {
     const previous = entry.kind === "release" ? releases[releases.indexOf(entry) + 1] : null;
@@ -375,6 +381,55 @@ function imageOf(release) {
   return { url: href[1].replace(/&amp;/g, "&"), size: null, sha: null };
 }
 
+// CloudFront sends no CORS header. The site's /img-size/ route passes a HEAD
+// request through, so the page can read Content-Length (see the Caddy vhost).
+const SIZE_PROXY = { "ddbeeedxfpnp0.cloudfront.net": "/img-size" };
+
+function sizeCell(img) {
+  if (img.size) return esc(formatSize(img.size));
+  const u = new URL(img.url);
+  const proxy = SIZE_PROXY[u.host];
+  return proxy ? `<span data-size-url="${esc(proxy + u.pathname)}">…</span>` : "—";
+}
+
+// The size in bytes, -1 when the file no longer exists, or 0 when it is not known.
+async function sizeOf(url) {
+  const cached = cacheGet(`size:${url}`);
+  if (cached != null) return cached;
+  try {
+    const res = await fetch(url, { method: "HEAD" });
+    let bytes = 0;
+    if (res.ok) bytes = Number(res.headers.get("content-length")) || 0;
+    else if (res.status === 403 || res.status === 404) bytes = -1;
+    if (bytes) cachePut(`size:${url}`, bytes);
+    return bytes;
+  } catch {
+    return 0;
+  }
+}
+
+// Fill the sizes of the rows that show, four requests at a time. Rows in a
+// closed "older images" list wait until the reader opens it.
+async function fillSizes(root) {
+  const spans = [...root.querySelectorAll("[data-size-url]")].filter((s) => !s.closest("details:not([open])"));
+  const next = async () => {
+    for (let span = spans.shift(); span; span = spans.shift()) {
+      const url = span.dataset.sizeUrl;
+      span.removeAttribute("data-size-url");
+      const bytes = await sizeOf(url);
+      if (bytes < 0) {
+        span.textContent = "removed";
+        const row = span.closest(".img-row");
+        row?.classList.add("gone");
+        row?.querySelector(".button")?.replaceWith(el(`<span class="button off" title="The file no longer exists">Download</span>`));
+      } else {
+        span.textContent = bytes ? formatSize(bytes) : "—";
+      }
+    }
+  };
+  await Promise.all([next(), next(), next(), next()]);
+}
+
 function imageRow(img, recommended) {
   const r = img.release;
   const badge = recommended
@@ -384,7 +439,7 @@ function imageRow(img, recommended) {
     <span>${badge}</span>
     <span class="img-name"><a href="${esc(r.html_url)}">${esc(r.tag_name)}</a><span class="img-sys">${esc(img.system)}</span></span>
     <span class="img-date">${cell(r.published_at)}</span>
-    <span class="img-size">${esc(formatSize(img.size) || "—")}</span>
+    <span class="img-size">${sizeCell(img)}</span>
     <span class="img-get">
       <a class="button" href="${esc(img.url)}">Download</a>
       ${img.sha ? `<a href="${esc(img.sha)}">SHA-256</a>` : ""}
@@ -432,6 +487,10 @@ function renderImages(releases) {
         ${older.map((i) => imageRow(i, false)).join("")}</details>` : ""}
     </div>`;
   }).join("")}</div>`));
+  fillSizes(list);
+  list.querySelectorAll("details.older").forEach((d) => d.addEventListener("toggle", () => {
+    if (d.open) fillSizes(d);
+  }));
 }
 
 // --- Side columns ------------------------------------------------------------
@@ -571,14 +630,12 @@ const screen = {
   ci: 0,
   li: 0,
   off: 0,
-  visible: 6,
   selected: null,
   options: [],
   oi: 0,
   lines: [],
   loff: 0,
   checking: false,
-  since: 0,
   onSelect: null,
   onChannel: null,
   onRefresh: null,
@@ -591,23 +648,48 @@ const screen = {
     this.g.fillText(str, x, y);
   },
 
-  // Text that scrolls sideways when it is wider than the room, like the device's scroller.
-  scroll(str, x, y, font, v, room, now) {
+  // Split text into lines that fit width pixels in font. The PiFinder cuts or scrolls
+  // a long row; the web copy wraps it, because here a row can take more room.
+  wrapPx(text, font, width, max = Infinity) {
     this.g.font = font;
-    const over = this.g.measureText(str).width - room;
-    let shift = 0;
-    if (over > 0) {
-      const speed = 25;
-      const period = 1800 + (over / speed) * 1000 + 1200;
-      const t = (now - this.since) % period;
-      shift = Math.min(over, Math.max(0, ((t - 1800) / 1000) * speed));
+    const lines = [];
+    let line = "";
+    for (const word of String(text).split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (this.g.measureText(next).width <= width) { line = next; continue; }
+      if (line) lines.push(line);
+      line = word;
+      while (this.g.measureText(line).width > width) {
+        let n = line.length - 1;
+        while (n > 1 && this.g.measureText(line.slice(0, n)).width > width) n -= 1;
+        lines.push(line.slice(0, n));
+        line = line.slice(n);
+      }
     }
-    this.g.save();
-    this.g.beginPath();
-    this.g.rect(x, y, room, SCR.row + 4);
-    this.g.clip();
-    this.text(str, x - shift, y, font, v);
-    this.g.restore();
+    if (line) lines.push(line);
+    if (lines.length > max) {
+      lines.length = max;
+      lines[max - 1] = `${lines[max - 1].replace(/.$/, "")}…`;
+    }
+    return lines;
+  },
+
+  // The lines of one list row. The selected row is bold and has a detail line.
+  rowLayout(e, focused) {
+    const [prefix, text] = screenRow(e);
+    const width = SCR.w - 13;
+    if (!focused) {
+      const trunk = e.kind === "trunk";
+      const font = trunk ? FONT_BOLD : FONT_BASE;
+      const lines = this.wrapPx(prefix + text, font, width, 3);
+      return { lines, font, v: trunk ? 192 : 128, lineH: SCR.row, detail: [], h: lines.length * SCR.row };
+    }
+    const lines = this.wrapPx(prefix + text, FONT_BOLD, width, 6);
+    const info = e.available === false
+      ? "not available"
+      : [e.built_at && `built ${deviceAge(e.built_at)}`, e.source_sha?.slice(0, 7)].filter(Boolean).join(" · ");
+    const detail = info ? this.wrapPx(info, FONT_BASE, width, 2) : [];
+    return { lines, font: FONT_BOLD, v: 255, lineH: 15, detail, h: lines.length * 15 + detail.length * SCR.row };
   },
 
   separator(y) {
@@ -626,7 +708,7 @@ const screen = {
 
   hit(y0, y1, act, i) { this.hits.push({ y0, y1, act, i }); },
 
-  draw(now) {
+  draw() {
     this.hits = [];
     const g = this.g;
     g.fillStyle = "#000";
@@ -634,12 +716,12 @@ const screen = {
     g.textBaseline = "top";
     if (this.phase === "notes") return this.drawNotes();
     this.titlebar("SOFTWARE");
-    if (this.phase === "confirm") return this.drawConfirm(now);
+    if (this.phase === "confirm") return this.drawConfirm();
     if (this.phase === "message") return this.drawMessage();
-    return this.drawBrowse(now);
+    return this.drawBrowse();
   },
 
-  drawBrowse(now) {
+  drawBrowse() {
     let y = SCR.title + 3;
     const name = CHANNELS[this.ci];
     const label = name[0].toUpperCase() + name.slice(1);
@@ -660,46 +742,45 @@ const screen = {
       this.text("No versions", 12, y + 12, FONT_BASE, 128);
       this.text("available", 12, y + 26, FONT_BASE, 128);
     }
-    this.visible = Math.max(1, Math.floor((bottom - y) / SCR.row) - 1);
+    // Rows have different heights, so the scroll offset follows the selected row here.
+    const focused = this.focus === "list";
+    const rows = entries.map((e, i) => this.rowLayout(e, focused && i === this.li));
+    if (focused) {
+      if (this.li < this.off) this.off = this.li;
+      const height = (from) => rows.slice(from, this.li + 1).reduce((n, r) => n + r.h, 0);
+      while (this.off < this.li && height(this.off) > bottom - y) this.off += 1;
+    }
     for (let i = this.off; i < entries.length; i++) {
-      const e = entries[i];
-      const [prefix, text] = screenRow(e);
-      if (this.focus === "list" && i === this.li) {
-        if (y + 2 * SCR.row > bottom) break;
-        this.hit(y, y + 2 * SCR.row, "row", i);
-        this.text(ARROW, 0, y, FONT_BOLD, 255);
-        let x = 12;
-        if (prefix) {
-          this.text(prefix, x, y, FONT_BOLD, 255);
-          x += this.g.measureText(prefix).width;
-        }
-        this.scroll(text, x, y, FONT_BOLD, 255, SCR.w - x, now);
-        y += SCR.row;
-        const detail = e.available === false
-          ? "not available"
-          : [e.built_at && `built ${deviceAge(e.built_at)}`, e.source_sha?.slice(0, 7)].filter(Boolean).join(" · ");
-        if (detail) this.scroll(detail, 12, y, FONT_BASE, 255, SCR.w - 12, now);
-        y += SCR.row;
-      } else {
-        if (y + SCR.row > bottom) break;
-        this.hit(y, y + SCR.row, "row", i);
-        const trunk = e.kind === "trunk";
-        this.text(`${prefix}${text}`.slice(0, SCR.chars - 2), 12, y, trunk ? FONT_BOLD : FONT_BASE, trunk ? 192 : 128);
+      const r = rows[i];
+      if (y + r.lineH > bottom) break;
+      this.hit(y, y + r.h, "row", i);
+      if (focused && i === this.li) this.text(ARROW, 0, y, FONT_BOLD, 255);
+      for (const line of r.lines) {
+        this.text(line, 12, y, r.font, r.v);
+        y += r.lineH;
+      }
+      for (const line of r.detail) {
+        this.text(line, 12, y, FONT_BASE, 255);
         y += SCR.row;
       }
     }
     if (this.checking) this.text("Checking…", 12, SCR.h - SCR.row, FONT_BASE, 128);
   },
 
-  drawConfirm(now) {
+  drawConfirm() {
     const e = this.selected;
     let y = SCR.title + 3;
     this.text("Update to:", 0, y, FONT_BASE, 128);
     y += 16;
-    this.scroll(e.version || e.label, 0, y, FONT_BOLD, 255, SCR.w, now);
-    y += 15;
-    this.scroll(e.title || e.label, 0, y, FONT_BASE, 128, SCR.w, now);
-    y += 16;
+    for (const line of this.wrapPx(e.version || e.label, FONT_BOLD, SCR.w, 2)) {
+      this.text(line, 0, y, FONT_BOLD, 255);
+      y += 15;
+    }
+    for (const line of this.wrapPx(e.title || e.label, FONT_BASE, SCR.w, 3)) {
+      this.text(line, 0, y, FONT_BASE, 128);
+      y += SCR.row;
+    }
+    y += 2;
     if (e.built_at) {
       this.text(`built ${deviceAge(e.built_at)}`, 0, y, FONT_BASE, 128);
       y += 14;
@@ -738,7 +819,6 @@ const screen = {
   },
 
   key(name) {
-    this.since = performance.now();
     const entries = this.entries();
     if (this.phase === "browse") {
       if (name === "up" && this.focus === "list") {
@@ -746,10 +826,7 @@ const screen = {
         else { this.li -= 1; if (this.li < this.off) this.off = this.li; }
       } else if (name === "down") {
         if (this.focus === "channel" && entries.length) { this.focus = "list"; this.li = 0; this.off = 0; }
-        else if (this.focus === "list" && this.li < entries.length - 1) {
-          this.li += 1;
-          if (this.li >= this.off + this.visible) this.off = this.li - this.visible + 1;
-        }
+        else if (this.focus === "list" && this.li < entries.length - 1) this.li += 1;
       } else if (name === "right") {
         if (this.focus === "channel") {
           this.ci = (this.ci + 1) % CHANNELS.length;
@@ -766,7 +843,10 @@ const screen = {
         }
       } else if (name === "square" && !this.checking) {
         this.checking = true;
-        Promise.resolve(this.onRefresh?.()).finally(() => { this.checking = false; });
+        Promise.resolve(this.onRefresh?.()).finally(() => {
+          this.checking = false;
+          this.paint();
+        });
       }
     } else if (this.phase === "confirm") {
       if (name === "up" && this.oi > 0) this.oi -= 1;
@@ -799,11 +879,11 @@ const screen = {
     this.focus = "channel";
     this.li = 0;
     this.off = 0;
+    this.paint();
   },
 
   // A click or tap at screen row y: the first click selects, a second click on the same row opens it.
   click(y) {
-    this.since = performance.now();
     if (y < SCR.title) return this.key("left");
     if (this.phase === "notes") {
       const rows = Math.floor((SCR.h - SCR.title - 4) / SCR.row);
@@ -830,7 +910,11 @@ const screen = {
   setChannels(channels) {
     this.channels = channels;
     if (this.li >= this.entries().length) { this.li = 0; this.off = 0; }
+    this.paint();
   },
+
+  // Set by startScreen() once the canvas is ready.
+  paint() {},
 };
 
 async function startScreen() {
@@ -841,23 +925,28 @@ async function startScreen() {
   } catch {
     // The fallback monospace font is good enough.
   }
-  let running = true;
-  const frame = (now) => {
-    screen.draw(now);
-    if (running) requestAnimationFrame(frame);
+  // Draw only after a change, and each minute for the "built 5m ago" text.
+  let pending = false;
+  screen.paint = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      screen.draw();
+    });
   };
-  new IntersectionObserver(([item]) => {
-    const was = running;
-    running = item.isIntersecting && !document.hidden;
-    if (running && !was) requestAnimationFrame(frame);
-  }).observe(canvas);
-  requestAnimationFrame(frame);
+  setInterval(screen.paint, 60000);
+  screen.paint();
 
   const device = document.getElementById("device");
-  const press = (name) => screen.key(name);
+  const press = (name) => {
+    screen.key(name);
+    screen.paint();
+  };
   canvas.addEventListener("click", (ev) => {
     device.focus({ preventScroll: true });
     screen.click((ev.offsetY / canvas.clientHeight) * SCR.h);
+    screen.paint();
   });
   // The wheel moves the selection only while the screen has focus, so it does not take over page scrolling.
   let lastWheel = 0;
@@ -946,7 +1035,10 @@ async function load(fresh) {
   }
   renderPending(manifestPrs, ctx);
   defaultTab = channels.stable.length ? "stable" : "beta";
-  if (!fresh) screen.ci = CHANNELS.indexOf(defaultTab);
+  if (!fresh) {
+    screen.ci = CHANNELS.indexOf(defaultTab);
+    screen.paint();
+  }
 
   const failed = [releases, prs].find((r) => r.status === "rejected");
   if (failed) {

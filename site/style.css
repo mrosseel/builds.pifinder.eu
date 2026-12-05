@@ -162,8 +162,11 @@ main { min-height: calc(100vh - 42px); }
 /* A table: one row per build. A row opens to show the details. */
 .thead, .row > summary {
   display: grid; align-items: center; gap: 4px 14px;
-  grid-template-columns: 6.5rem minmax(0, 1fr) 11.5rem 12rem;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 11.5rem 12rem 6.5rem;
 }
+.c-img { font-family: var(--mono); font-size: 0.78rem; }
+.img-link { white-space: nowrap; }
+.img-link::before { content: "↓ "; }
 .thead {
   padding: 0 12px 6px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint);
   border-bottom: 1px solid var(--line);
@@ -252,6 +255,8 @@ main { min-height: calc(100vh - 42px); }
   font-weight: 700; text-decoration: none;
 }
 .button:hover { color: var(--bg); background: var(--red-2); }
+.button.off { background: transparent; color: var(--faint); border: 1px solid var(--line-2); cursor: not-allowed; }
+.img-row.gone { opacity: 0.55; }
 .img-group { margin-bottom: 22px; }
 .img-group h3 { margin: 0 0 6px; font-size: 0.86rem; }
 .img-group h3 span { font-weight: 400; color: var(--faint); }
@@ -268,7 +273,7 @@ main { min-height: calc(100vh - 42px); }
 @media (max-width: 760px) {
   .thead, .img-head { display: none; }
   .row > summary { grid-template-columns: auto minmax(0, 1fr); }
-  .c-built, .c-src { grid-column: 2; }
+  .c-built, .c-src, .c-img { grid-column: 2; }
   .c-built .rel { display: inline; margin-left: 6px; }
   .row-body { padding-left: 12px; }
   .meta, .tech { grid-template-columns: 1fr; gap: 0; }
