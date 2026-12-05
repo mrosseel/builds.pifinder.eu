@@ -115,7 +115,13 @@ h1 { margin: 0; font-size: 1.05rem; font-weight: 700; }
 
 /* The PiFinder: a 176 x 176 canvas like the rev 4 OLED. Click or tap it. */
 .device { margin: 0; justify-self: center; display: grid; justify-items: center; gap: 8px; outline: none; }
-.device figcaption { max-width: 376px; font-size: 0.74rem; color: var(--faint); text-align: center; }
+.bezel { position: relative; }
+.hint {
+  position: absolute; top: -9px; right: 14px; padding: 0 6px; background: var(--bg);
+  font-family: var(--mono); font-size: 0.66rem; color: var(--faint); opacity: 0.6; transition: opacity 0.2s, color 0.2s;
+  pointer-events: none;
+}
+.device:hover .hint, .device:focus .hint { opacity: 1; color: var(--red); }
 .bezel {
   padding: 12px; border-radius: 14px; background: #120a09; border: 1px solid var(--line-2);
   box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.7);
