@@ -37,7 +37,8 @@ So the page is always current. It needs no deploy when a new build comes out.
 The Raspberry Pi OS images are on CloudFront, which sends no CORS header. The
 vhost has a `/img-size/` route that passes only HEAD requests to CloudFront, so
 the page can read the image size. A 403 or 404 there marks the image as
-removed.
+removed. The page keeps each size in `localStorage` and checks it again
+in the background once a week, a "removed" result once a day.
 
 GitHub allows 60 API requests per hour for each IP address without a login.
 A page load uses 2 requests. Each opened change list uses 1. The page keeps API

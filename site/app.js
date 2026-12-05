@@ -392,20 +392,51 @@ function sizeCell(img) {
   return proxy ? `<span data-size-url="${esc(proxy + u.pathname)}">…</span>` : "—";
 }
 
+// Image sizes stay in localStorage: { url: { b: bytes, at: time of the check } }.
+// The version is in the file name, so a published image does not change. A
+// stored size is checked again in the background once a week, a "removed"
+// result once a day. A change shows on the next visit.
+const SIZE_STORE = "image-sizes-v1";
+const SIZE_RECHECK = { size: 7 * 86400e3, removed: 86400e3 };
+
+function readSizes() {
+  try {
+    return JSON.parse(localStorage.getItem(SIZE_STORE)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSize(url, bytes) {
+  try {
+    const all = readSizes();
+    all[url] = { b: bytes, at: Date.now() };
+    localStorage.setItem(SIZE_STORE, JSON.stringify(all));
+  } catch {
+    // Storage is blocked. The page asks again on the next visit.
+  }
+}
+
 // The size in bytes, -1 when the file no longer exists, or 0 when it is not known.
-async function sizeOf(url) {
-  const cached = cacheGet(`size:${url}`);
-  if (cached != null) return cached;
+async function headSize(url) {
   try {
     const res = await fetch(url, { method: "HEAD" });
     let bytes = 0;
     if (res.ok) bytes = Number(res.headers.get("content-length")) || 0;
     else if (res.status === 403 || res.status === 404) bytes = -1;
-    if (bytes) cachePut(`size:${url}`, bytes);
+    if (bytes) saveSize(url, bytes);
     return bytes;
   } catch {
     return 0;
   }
+}
+
+async function sizeOf(url) {
+  const known = readSizes()[url];
+  if (!known?.b) return headSize(url);
+  const age = Date.now() - known.at;
+  if (age > (known.b > 0 ? SIZE_RECHECK.size : SIZE_RECHECK.removed)) headSize(url);
+  return known.b;
 }
 
 // Fill the sizes of the rows that show, four requests at a time. Rows in a
