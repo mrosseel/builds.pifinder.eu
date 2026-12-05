@@ -46,25 +46,15 @@
 
 <nav class="tabs-bar" aria-label="Channels">
   <div class="wrap tabs" role="tablist">
-    <a role="tab" href="#images" data-tab="images">SD images <span class="count" data-count="images"></span></a>
     <a role="tab" href="#stable" data-tab="stable">Stable <span class="count" data-count="stable"></span></a>
     <a role="tab" href="#beta" data-tab="beta">Beta <span class="count" data-count="beta"></span></a>
     <a role="tab" href="#unstable" data-tab="unstable">Unstable <span class="count" data-count="unstable"></span></a>
+    <a role="tab" href="#images" data-tab="images">SD images <span class="count" data-count="images"></span></a>
   </div>
 </nav>
 
 <main class="wrap">
   <p id="status" class="status" role="status">Loading the update list…</p>
-
-  <section class="panel" role="tabpanel" data-panel="images" hidden>
-    <p class="explain">
-      For a new or empty SD card. Write the image with the
-      <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS, then Use Custom).
-      It writes the compressed <code>.img.zst</code> file as it is.
-      See the <a href="https://pifinder.readthedocs.io/en/release/software.html">software setup guide</a>.
-    </p>
-    <div class="list" data-list="images"></div>
-  </section>
 
   <section class="panel" role="tabpanel" data-panel="stable" hidden>
     <p class="explain">Tested releases.</p>
@@ -79,6 +69,16 @@
   <section class="panel" role="tabpanel" data-panel="unstable" hidden>
     <p class="explain">Test builds from pull requests with the <code>testable</code> label, and from the development branch.</p>
     <div class="list" data-channel="unstable"></div>
+  </section>
+
+  <section class="panel" role="tabpanel" data-panel="images" hidden>
+    <p class="explain">
+      For a new or empty SD card. Write the image with the
+      <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS, then Use Custom).
+      It writes the compressed <code>.img.zst</code> file as it is.
+      See the <a href="https://pifinder.readthedocs.io/en/release/software.html">software setup guide</a>.
+    </p>
+    <div class="list" data-list="images"></div>
   </section>
 </main>
 

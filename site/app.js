@@ -8,7 +8,7 @@ const MANIFEST_REPO = "brickbots/PiFinder";
 const CACHE_SECONDS = 600;
 const BRANCH_COMMITS = 30;
 const CHANNELS = ["stable", "beta", "unstable"];
-const TABS = ["images", ...CHANNELS];
+const TABS = [...CHANNELS, "images"];
 const RECENT_COUNT = 8;
 
 const KIND_NAMES = { release: "Release", pr: "Test build", trunk: "Branch" };
