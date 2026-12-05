@@ -22,4 +22,4 @@ fi
 echo "==> Deploying to ${SERVER}:${REMOTE_WEB}/"
 rsync -avz --delete "$LOCAL_SITE/" "${SERVER}:${REMOTE_WEB}/"
 
-echo "==> Done: https://builds.miker.be (and builds.pifinder.eu when DNS has it)"
+echo "==> Done: https://builds.pifinder.eu"

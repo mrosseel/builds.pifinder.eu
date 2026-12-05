@@ -4,74 +4,91 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PiFinder Builds</title>
-<meta name="description" content="The PiFinder software builds that a PiFinder can install: stable, beta and unstable, with full release notes and changes.">
+<meta name="description" content="PiFinder software builds: SD card images and the stable, beta and unstable update channels, with release notes and changes.">
+<meta name="theme-color" content="#0b0707">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/roboto-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
+
 <header class="top">
-  <div class="wrap">
-    <a class="brand" href="https://pifinder.eu">PiFinder</a>
-    <h1>Software builds</h1>
-    <p class="lede">
-      These are the builds that a PiFinder with the NixOS software (version 3 and later) can install.
-      The PiFinder shows the same list in <strong>Tools &gt; Software Upd</strong>.
-      This page shows the full notes, the exact build time and the list of changes for each build.
-    </p>
-    <nav class="tabs" aria-label="Channels">
-      <a href="#images">SD card images <span class="count" data-count="images"></span></a>
-      <a href="#stable">Stable <span class="count" data-count="stable"></span></a>
-      <a href="#beta">Beta <span class="count" data-count="beta"></span></a>
-      <a href="#unstable">Unstable <span class="count" data-count="unstable"></span></a>
-    </nav>
+  <div class="wrap top-inner">
+    <h1>PiFinder builds</h1>
+    <div class="top-links">
+      <a href="https://github.com/brickbots/PiFinder">PiFinder</a>
+      <a href="https://pifinder.readthedocs.io/">Docs</a>
+      <a href="https://github.com/mrosseel/builds.pifinder.eu">Site source</a>
+      <button class="night" id="night" type="button" aria-pressed="false" title="Red light only">Night</button>
+    </div>
   </div>
 </header>
+
+<section class="console wrap" aria-label="Overview">
+  <aside class="side side-left">
+    <h2>Latest</h2>
+    <div id="latest"><p class="muted">Loading…</p></div>
+  </aside>
+
+  <figure class="device" id="device" tabindex="0" aria-label="PiFinder rev 4 screen. Click a row, or use the arrow keys.">
+    <div class="bezel">
+      <canvas id="oled" width="176" height="176"></canvas>
+    </div>
+    <figcaption>Click a row to select it. Click it again to open it. Click the title bar to go back.
+      Arrow keys, Enter and Esc work too.</figcaption>
+  </figure>
+
+  <aside class="side side-right">
+    <h2>Recent builds</h2>
+    <ol class="recent" id="recent"><li class="muted">Loading…</li></ol>
+  </aside>
+</section>
+
+<nav class="tabs-bar" aria-label="Channels">
+  <div class="wrap tabs" role="tablist">
+    <a role="tab" href="#images" data-tab="images">SD images <span class="count" data-count="images"></span></a>
+    <a role="tab" href="#stable" data-tab="stable">Stable <span class="count" data-count="stable"></span></a>
+    <a role="tab" href="#beta" data-tab="beta">Beta <span class="count" data-count="beta"></span></a>
+    <a role="tab" href="#unstable" data-tab="unstable">Unstable <span class="count" data-count="unstable"></span></a>
+  </div>
+</nav>
 
 <main class="wrap">
   <p id="status" class="status" role="status">Loading the update list…</p>
 
-  <section id="images" class="channel">
-    <h2>SD card images</h2>
+  <section class="panel" role="tabpanel" data-panel="images" hidden>
     <p class="explain">
-      Use an image to set up a new or empty SD card. Write it with the
-      <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a>: click <em>Choose OS</em>, then <em>Use Custom</em>.
-      The Imager can write the compressed <code>.img.zst</code> file as it is.
-      The <a href="https://pifinder.readthedocs.io/en/release/software.html">software setup guide</a> has all the steps.
-      A PiFinder that already works does not need an image. It updates from the channels below.
+      For a new or empty SD card. Write the image with the
+      <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a> (Choose OS, then Use Custom).
+      It writes the compressed <code>.img.zst</code> file as it is.
+      See the <a href="https://pifinder.readthedocs.io/en/release/software.html">software setup guide</a>.
     </p>
     <div class="list" data-list="images"></div>
   </section>
 
-  <section id="stable" class="channel">
-    <h2>Stable</h2>
-    <p class="explain">Tested releases. Use this channel unless you want to help with tests.</p>
+  <section class="panel" role="tabpanel" data-panel="stable" hidden>
+    <p class="explain">Tested releases.</p>
     <div class="list" data-channel="stable"></div>
   </section>
 
-  <section id="beta" class="channel">
-    <h2>Beta</h2>
-    <p class="explain">Release candidates. They are complete, but fewer people have tested them. Report faults on GitHub or Discord.</p>
+  <section class="panel" role="tabpanel" data-panel="beta" hidden>
+    <p class="explain">Release candidates. Fewer people have tested them.</p>
     <div class="list" data-channel="beta"></div>
   </section>
 
-  <section id="unstable" class="channel">
-    <h2>Unstable</h2>
-    <p class="explain">
-      Test builds of work in progress. Each build comes from a pull request with the <code>testable</code> label,
-      or from the development branch. A test build can have faults. You can always go back with the Rollback channel on the PiFinder.
-    </p>
+  <section class="panel" role="tabpanel" data-panel="unstable" hidden>
+    <p class="explain">Test builds from pull requests with the <code>testable</code> label, and from the development branch.</p>
     <div class="list" data-channel="unstable"></div>
   </section>
 </main>
 
 <footer class="wrap foot">
-  <p>
-    Source: the <a href="https://github.com/brickbots/PiFinder/blob/nixos-manifest/update-manifest.json">update manifest</a>
-    and the GitHub repositories <a href="https://github.com/brickbots/PiFinder">brickbots/PiFinder</a> and
-    <a href="https://github.com/mrosseel/PiFinder">mrosseel/PiFinder</a>.
-    <span id="generated"></span>
-  </p>
+  Data: the <a href="https://github.com/brickbots/PiFinder/blob/nixos-manifest/update-manifest.json">update manifest</a>,
+  <a href="https://github.com/brickbots/PiFinder">brickbots/PiFinder</a> and
+  <a href="https://github.com/mrosseel/PiFinder">mrosseel/PiFinder</a>.
+  <span id="generated"></span>
+  The source of this page is on <a href="https://github.com/mrosseel/builds.pifinder.eu">GitHub</a>.
 </footer>
 </body>
 </html>

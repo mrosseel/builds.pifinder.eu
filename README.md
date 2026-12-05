@@ -16,6 +16,13 @@ The PiFinder screen has little space for each build. This page shows more:
   last 30 commits of the branch up to the build.
 - the open pull requests with the `testable` label that have no build yet.
 
+At the top, a copy of the rev 4 PiFinder screen (176 x 176) shows the same
+list as Tools > Software Upd. Click a row to select it, click it again to open
+it, click the title bar to go back. The arrow keys, Enter and Esc work too. It
+follows `PiFinder/ui/software.py`: the browse view, the confirm view and the
+notes view. Each tab shows one channel. The screen and the tabs follow each
+other.
+
 ## How it works
 
 There is no build step and no server code. The browser of the reader loads:
@@ -39,7 +46,7 @@ shows the manifest data and tells the reader why the notes are missing.
 ```
 
 This copies `site/` with rsync to general-server. The page is on
-https://builds.miker.be. `builds.pifinder.eu` works when it has a DNS record. The vhost is in
+https://builds.pifinder.eu and on https://builds.miker.be. The vhost is in
 `mrosseel/nixos-config`, `machines/general-server/caddy-service.nix`.
 
 ## Local test
@@ -47,3 +54,8 @@ https://builds.miker.be. `builds.pifinder.eu` works when it has a DNS record. Th
 ```bash
 cd site && python3 -m http.server 8765
 ```
+
+## Licence of the fonts
+
+`site/fonts/` holds Atkinson Hyperlegible Next and Roboto Mono under the SIL
+Open Font License 1.1. See `site/fonts/README.md`.

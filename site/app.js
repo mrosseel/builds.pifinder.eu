@@ -7,8 +7,11 @@ const API = "https://api.github.com";
 const MANIFEST_REPO = "brickbots/PiFinder";
 const CACHE_SECONDS = 600;
 const BRANCH_COMMITS = 30;
+const CHANNELS = ["stable", "beta", "unstable"];
+const TABS = ["images", ...CHANNELS];
+const RECENT_COUNT = 8;
 
-const KIND_NAMES = { release: "Release", pr: "Test build", trunk: "Branch build" };
+const KIND_NAMES = { release: "Release", pr: "Test build", trunk: "Branch" };
 
 // --- Helpers -----------------------------------------------------------------
 
@@ -67,11 +70,14 @@ class FetchError extends Error {
   }
 }
 
-async function getJSON(url, accept) {
+async function getJSON(url, accept, fresh = false) {
   const key = `v1:${accept || ""}:${url}`;
-  const cached = cacheGet(key);
+  const cached = fresh ? null : cacheGet(key);
   if (cached) return cached;
-  const res = await fetch(url, accept ? { headers: { Accept: accept } } : {});
+  const res = await fetch(url, {
+    headers: accept ? { Accept: accept } : {},
+    cache: fresh ? "no-cache" : "default",
+  });
   if (!res.ok) {
     const limited = (res.status === 403 || res.status === 429)
       && res.headers.get("x-ratelimit-remaining") === "0";
@@ -97,6 +103,9 @@ const absFmt = new Intl.DateTimeFormat(undefined, {
   weekday: "short", year: "numeric", month: "short", day: "numeric",
   hour: "2-digit", minute: "2-digit", timeZoneName: "short",
 });
+const colFmt = new Intl.DateTimeFormat(undefined, {
+  year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+});
 const relFmt = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 function relative(date) {
@@ -112,12 +121,25 @@ function relative(date) {
   return "";
 }
 
-function when(iso) {
+function validDate(iso) {
   if (!iso) return null;
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function when(iso) {
+  const d = validDate(iso);
+  if (!d) return null;
   return `<time datetime="${esc(d.toISOString())}" title="${esc(d.toISOString())}">${esc(absFmt.format(d))}</time>`
     + ` <span class="rel">(${esc(relative(d))})</span>`;
+}
+
+// A short date for a table column, with the age under it.
+function cell(iso) {
+  const d = validDate(iso);
+  if (!d) return `<span class="rel">no date</span>`;
+  return `<time datetime="${esc(d.toISOString())}" title="${esc(absFmt.format(d))}">${esc(colFmt.format(d))}</time>`
+    + `<span class="rel">${esc(relative(d))}</span>`;
 }
 
 function shortDate(iso) {
@@ -127,10 +149,16 @@ function shortDate(iso) {
 
 // --- Text --------------------------------------------------------------------
 
-// What the PiFinder screen shows for an entry (software.py _entry_display).
+// What the PiFinder screen shows for an entry (software.py _entry_row_parts).
 function deviceLabel(entry) {
   if (entry.kind === "pr") return `${entry.number} ${entry.title || entry.label}`;
   if (entry.kind === "trunk") return entry.source_ref || entry.label;
+  return entry.label;
+}
+
+function buildName(entry, pr) {
+  if (entry.kind === "pr") return pr?.title || entry.title || entry.label;
+  if (entry.kind === "trunk") return `${entry.source_ref || entry.label} branch`;
   return entry.label;
 }
 
@@ -192,7 +220,7 @@ async function loadChanges(entry, previous, box) {
   }
 }
 
-// --- Cards -------------------------------------------------------------------
+// --- Build rows --------------------------------------------------------------
 
 function prState(pr) {
   if (!pr) return "";
@@ -202,7 +230,7 @@ function prState(pr) {
   return `<span class="pill open">open</span>`;
 }
 
-function card(entry, previous, ctx) {
+function buildRow(entry, previous, channel, ctx) {
   const release = entry.kind === "release" ? ctx.releases.get(entry.label) : null;
   const pr = entry.kind === "pr" ? ctx.prs.get(entry.number) : null;
   const repo = entry.source_repo;
@@ -232,33 +260,36 @@ function card(entry, previous, ctx) {
   const notesTitle = entry.kind === "pr" ? "Description" : "Release notes";
 
   const tech = [
-    ["Version", entry.version],
+    ["Version", entry.version && esc(entry.version)],
     ["Commit", sha && `<a href="https://github.com/${esc(repo)}/commit/${esc(sha)}"><code>${esc(sha)}</code></a>`],
     ["System", entry.store_path && `<code>${esc(entry.store_path)}</code>`],
     ["Migration image", entry.migration_v2_url && `<a href="${esc(entry.migration_v2_url)}">tarball</a>`
       + (entry.migration_v2_sha256_url ? `, <a href="${esc(entry.migration_v2_sha256_url)}">SHA-256</a>` : "")],
-  ].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${k === "Version" ? esc(v) : v}</dd>`).join("");
+  ].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 
+  const sub = entry.kind === "pr" ? `#${entry.number} · ${entry.source_ref}` : entry.kind === "trunk" ? entry.label : entry.title || "";
   const node = el(`
-    <article class="card${entry.available === false ? " gone" : ""}" id="${esc(anchor(entry))}">
-      <header>
-        <span class="kind ${esc(entry.kind)}">${esc(KIND_NAMES[entry.kind] || entry.kind)}</span>
-        ${prState(pr)}
-        ${entry.available === false ? `<span class="pill closed">not installable</span>` : ""}
-        <h3>${esc(entry.kind === "pr" ? (pr?.title || entry.title) : entry.title || entry.label)}</h3>
-      </header>
-      <dl class="meta">
-        <dt>On the PiFinder</dt><dd><span class="device">${esc(deviceLabel(entry))}</span></dd>
-        <dt>Built</dt><dd>${when(built) || "Time not known"}</dd>
-        <dt>Source</dt><dd>${sourceLink}${sha ? ` at <a href="https://github.com/${esc(repo)}/commit/${esc(sha)}"><code>${esc(sha.slice(0, 7))}</code></a>` : ""}</dd>
-        ${pr ? `<dt>Author</dt><dd><a href="${esc(pr.user.html_url)}">${esc(pr.user.login)}</a>, last update ${when(pr.updated_at)}</dd>` : ""}
-      </dl>
-      ${shortText ? `<p class="summary">${esc(shortText)}</p>` : ""}
-      ${notesBlock ? `<details class="section"><summary>${notesTitle}</summary>${notesBlock}</details>` : ""}
-      ${sha ? `<details class="section changes"><summary>Changes</summary><div class="box"><p>Loading…</p></div></details>` : ""}
-      <details class="section"><summary>Technical details</summary><dl class="tech">${tech}</dl></details>
-      <a class="anchor" href="#${esc(anchor(entry))}" aria-label="Link to this build">#</a>
-    </article>`);
+    <details class="row${entry.available === false ? " gone" : ""}" id="${esc(anchor(entry))}" data-tab="${channel}">
+      <summary>
+        <span class="c-kind"><span class="kind ${esc(entry.kind)}">${esc(KIND_NAMES[entry.kind] || entry.kind)}</span></span>
+        <span class="c-name"><span class="name">${esc(buildName(entry, pr))}</span><span class="sub">${esc(sub)}</span></span>
+        <span class="c-built">${cell(built)}</span>
+        <span class="c-src">${esc(entry.source_ref || "")}${sha ? ` @ ${esc(sha.slice(0, 7))}` : ""}</span>
+      </summary>
+      <div class="row-body">
+        <dl class="meta">
+          <dt>On the PiFinder</dt><dd><span class="device-label">${esc(deviceLabel(entry))}</span>
+            ${prState(pr)} ${entry.available === false ? `<span class="pill closed">not installable</span>` : ""}</dd>
+          <dt>Built</dt><dd>${when(built) || "Time not known"}</dd>
+          <dt>Source</dt><dd>${sourceLink}${sha ? ` at <a href="https://github.com/${esc(repo)}/commit/${esc(sha)}"><code>${esc(sha.slice(0, 7))}</code></a>` : ""}</dd>
+          ${pr ? `<dt>Author</dt><dd><a href="${esc(pr.user.html_url)}">${esc(pr.user.login)}</a>, last update ${when(pr.updated_at)}</dd>` : ""}
+        </dl>
+        ${shortText ? `<p class="summary">${esc(shortText)}</p>` : ""}
+        ${notesBlock ? `<details class="section"><summary>${notesTitle}</summary>${notesBlock}</details>` : ""}
+        ${sha ? `<details class="section changes"><summary>Changes</summary><div class="box"><p>Loading…</p></div></details>` : ""}
+        <details class="section"><summary>Technical details</summary><dl class="tech">${tech}</dl></details>
+      </div>
+    </details>`);
 
   const changes = node.querySelector("details.changes");
   if (changes) {
@@ -287,32 +318,30 @@ function sortEntries(entries) {
 
 function renderChannel(name, entries, ctx) {
   const list = document.querySelector(`.list[data-channel="${name}"]`);
-  const count = document.querySelector(`[data-count="${name}"]`);
-  count.textContent = entries.length ? String(entries.length) : "";
+  document.querySelector(`[data-count="${name}"]`).textContent = entries.length ? String(entries.length) : "";
   list.replaceChildren();
   if (!entries.length) {
     list.append(el(`<p class="empty">${name === "stable"
-      ? "There is no stable release of the NixOS software yet. The first one is version 3.1.3. Until then, the beta channel has the latest release."
+      ? "No stable release of the NixOS software yet. The first one is 3.1.3. Until then, the Beta tab has the latest release."
       : "No builds in this channel."}</p>`));
     return;
   }
+  list.append(el(`<div class="thead"><span>Kind</span><span>Build</span><span>Built</span><span>Source</span></div>`));
   const releases = entries.filter((e) => e.kind === "release");
-  entries.forEach((entry) => {
+  for (const entry of entries) {
     const previous = entry.kind === "release" ? releases[releases.indexOf(entry) + 1] : null;
-    list.append(card(entry, previous, ctx));
-  });
+    list.append(buildRow(entry, previous, name, ctx));
+  }
 }
 
 function renderPending(manifestPrs, ctx) {
   const waiting = [...ctx.prs.values()]
     .filter((pr) => pr.state === "open" && !manifestPrs.has(pr.number));
   if (!waiting.length) return;
-  const list = document.querySelector('.list[data-channel="unstable"]');
-  list.append(el(`
+  document.querySelector('.list[data-channel="unstable"]').append(el(`
     <div class="pending">
       <h3>Testable pull requests without a build yet</h3>
-      <p>These pull requests have the <code>testable</code> label, but the update list has no build of them yet.
-      The build can still run, or it failed.</p>
+      <p>These have the <code>testable</code> label, but the update list has no build of them. The build still runs, or it failed.</p>
       <ul>${waiting.map((pr) => `<li><a href="${esc(pr.html_url)}">#${pr.number} ${esc(pr.title)}</a>
         <span class="who">${esc(pr.user.login)}, ${when(pr.updated_at)}</span></li>`).join("")}</ul>
     </div>`));
@@ -321,7 +350,11 @@ function renderPending(manifestPrs, ctx) {
 // --- SD card images ----------------------------------------------------------
 
 const IMAGE_RE = /\.img(\.(zst|xz|gz|zip))?$/i;
-const SHOWN_PER_SYSTEM = 3;
+const SHOWN_PER_SYSTEM = 4;
+const SYSTEMS = [
+  { name: "Raspberry Pi OS", note: "Raspbian, version 2" },
+  { name: "NixOS", note: "version 3 and later" },
+];
 
 function formatSize(bytes) {
   if (!bytes) return "";
@@ -334,35 +367,34 @@ function imageOf(release) {
   const asset = release.assets?.find((a) => IMAGE_RE.test(a.name));
   if (asset) {
     const sha = release.assets.find((a) => a.name === `${asset.name}.sha256`);
-    return { url: asset.browser_download_url, name: asset.name, size: asset.size, sha: sha?.browser_download_url };
+    return { url: asset.browser_download_url, size: asset.size, sha: sha?.browser_download_url };
   }
   // A regular expression, not a DOM parse: the release HTML has inline styles that the CSP blocks.
   const href = (release.body_html || "").match(/href="(https:\/\/[^"]+?\.img(?:\.(?:zst|xz|gz|zip))?)"/i);
   if (!href) return null;
-  const url = href[1].replace(/&amp;/g, "&");
-  return { url, name: new URL(url).pathname.split("/").pop(), size: null, sha: null };
+  return { url: href[1].replace(/&amp;/g, "&"), size: null, sha: null };
 }
 
-function imageRow(img) {
+function imageRow(img, recommended) {
   const r = img.release;
-  return `<li class="image" id="image-${esc(slug(r.tag_name))}">
-    <div class="image-main">
-      <a class="image-title" href="${esc(r.html_url)}">${esc(r.tag_name)}</a>
-      <span class="kind ${r.prerelease ? "pr" : "release"}">${r.prerelease ? "Beta" : "Stable"}</span>
-      <span class="who">${esc(img.system)}</span>
-    </div>
-    <div class="image-meta">${when(r.published_at)}</div>
-    <div class="image-get">
-      <a class="button" href="${esc(img.url)}">Download${img.size ? ` <span>${esc(formatSize(img.size))}</span>` : ""}</a>
+  const badge = recommended
+    ? `<span class="kind release">Recommended</span>`
+    : `<span class="kind ${r.prerelease ? "pr" : ""}">${r.prerelease ? "Beta" : "Stable"}</span>`;
+  return `<div class="img-row${recommended ? " recommended" : ""}" id="image-${esc(slug(r.tag_name))}">
+    <span>${badge}</span>
+    <span class="img-name"><a href="${esc(r.html_url)}">${esc(r.tag_name)}</a><span class="img-sys">${esc(img.system)}</span></span>
+    <span class="img-date">${cell(r.published_at)}</span>
+    <span class="img-size">${esc(formatSize(img.size) || "—")}</span>
+    <span class="img-get">
+      <a class="button" href="${esc(img.url)}">Download</a>
       ${img.sha ? `<a href="${esc(img.sha)}">SHA-256</a>` : ""}
-      <a href="${esc(r.html_url)}">Release notes</a>
-    </div>
-  </li>`;
+      <a href="${esc(r.html_url)}">Notes</a>
+    </span>
+  </div>`;
 }
 
 function renderImages(releases) {
   const list = document.querySelector('[data-list="images"]');
-  const count = document.querySelector('[data-count="images"]');
   if (!releases) {
     list.replaceChildren(el(`<p class="empty">The image list did not load. The
       <a href="https://github.com/${MANIFEST_REPO}/releases">releases page</a> has all images.</p>`));
@@ -374,45 +406,521 @@ function renderImages(releases) {
       const img = imageOf(r);
       if (!img) return null;
       const major = parseInt(r.tag_name.replace(/^v/, ""), 10);
-      return { ...img, release: r, system: major >= 3 ? "NixOS software" : "Raspberry Pi OS software" };
+      return { ...img, release: r, system: major >= 3 ? "NixOS" : "Raspberry Pi OS" };
     })
     .filter(Boolean)
     .sort((a, b) => Date.parse(b.release.published_at) - Date.parse(a.release.published_at));
-  count.textContent = images.length ? String(images.length) : "";
+  document.querySelector('[data-count="images"]').textContent = images.length ? String(images.length) : "";
   if (!images.length) {
     list.replaceChildren(el(`<p class="empty">No images found.</p>`));
     return;
   }
 
+  // One table per system. The system of the recommended image comes first.
   const recommended = images.find((i) => !i.release.prerelease) || images[0];
-  const shown = [];
-  const older = [];
-  const perSystem = {};
-  for (const img of images.filter((i) => i !== recommended)) {
-    perSystem[img.system] = (perSystem[img.system] || 0) + 1;
-    (perSystem[img.system] <= SHOWN_PER_SYSTEM ? shown : older).push(img);
-  }
-
-  list.replaceChildren(el(`<div>
-    <div class="card recommended">
-      <header><span class="kind release">Recommended</span></header>
-      <p class="summary">The newest stable image. Use this one for a new SD card.</p>
-      <ul class="images">${imageRow(recommended)}</ul>
-    </div>
-    <ul class="images all">${shown.map(imageRow).join("")}</ul>
-    ${older.length ? `<details class="section"><summary>Older images (${older.length})</summary>
-      <ul class="images all">${older.map(imageRow).join("")}</ul></details>` : ""}
-  </div>`));
+  const systems = SYSTEMS.slice().sort((a, b) => (b.name === recommended.system) - (a.name === recommended.system));
+  list.replaceChildren(el(`<div>${systems.map((sys) => {
+    const own = images.filter((i) => i.system === sys.name);
+    if (!own.length) return "";
+    const shown = own.slice(0, SHOWN_PER_SYSTEM);
+    const older = own.slice(SHOWN_PER_SYSTEM);
+    return `<div class="img-group">
+      <h3>${esc(sys.name)} <span>${esc(sys.note)} · ${own.length} images</span></h3>
+      <div class="img-head"><span></span><span>Image</span><span>Published</span><span>Size</span><span></span></div>
+      ${shown.map((i) => imageRow(i, i === recommended)).join("")}
+      ${older.length ? `<details class="older"><summary>${older.length} older images</summary>
+        ${older.map((i) => imageRow(i, false)).join("")}</details>` : ""}
+    </div>`;
+  }).join("")}</div>`));
 }
 
-// --- Start -------------------------------------------------------------------
+// --- Side columns ------------------------------------------------------------
 
-async function main() {
+function renderLatest(channels, manifest) {
+  const all = CHANNELS.flatMap((c) => channels[c].map((e) => ({ ...e, channel: c })));
+  const newest = (kind) => all.filter((e) => e.kind === kind && e.built_at)
+    .sort((a, b) => Date.parse(b.built_at) - Date.parse(a.built_at))[0];
+  const item = (what, e, name) => e ? `<div class="latest-item">
+      <span class="what">${what}</span>
+      <a class="name" href="#${esc(anchor(e))}">${esc(name)}</a>
+      <span class="date">${esc(colFmt.format(new Date(e.built_at)))}</span> <span class="rel">${esc(relative(new Date(e.built_at)))}</span>
+      ${summary(e.notes) ? `<p class="note">${esc(summary(e.notes))}</p>` : ""}
+    </div>` : "";
+  const rel = newest("release");
+  const test = newest("pr");
+  const gen = validDate(manifest.generated_at);
+  document.getElementById("latest").innerHTML = [
+    item(`Latest release · ${rel?.channel || ""}`, rel, rel?.label),
+    item("Latest test build", test, test && `#${test.number} ${test.title || ""}`),
+    gen ? `<div class="latest-item"><span class="what">Update list changed</span>
+      <span class="date">${esc(colFmt.format(gen))}</span> <span class="rel">${esc(relative(gen))}</span></div>` : "",
+  ].join("");
+}
+
+function renderRecent(channels) {
+  const all = CHANNELS.flatMap((c) => channels[c].map((e) => ({ e, c })))
+    .filter(({ e }) => e.built_at)
+    .sort((a, b) => Date.parse(b.e.built_at) - Date.parse(a.e.built_at))
+    .slice(0, RECENT_COUNT);
+  document.getElementById("recent").innerHTML = all.map(({ e, c }) => `<li><a href="#${esc(anchor(e))}">
+      <span class="r-name">${esc(e.kind === "pr" ? `#${e.number} ${e.title || ""}` : e.label)}</span>
+      <span class="r-age">${esc(relative(new Date(e.built_at)))}</span>
+      <span class="r-meta">${esc(KIND_NAMES[e.kind] || e.kind)} · ${c}${e.source_sha ? ` · ${esc(e.source_sha.slice(0, 7))}` : ""}</span>
+    </a></li>`).join("");
+}
+
+// --- Tabs ----------------------------------------------------------------------
+
+let defaultTab = "beta";
+
+function showTab(name) {
+  screen.showChannel(name);
+  document.querySelectorAll(".tabs [data-tab]").forEach((a) => {
+    a.setAttribute("aria-selected", String(a.dataset.tab === name));
+  });
+  document.querySelectorAll(".panel").forEach((p) => { p.hidden = p.dataset.panel !== name; });
+}
+
+// Open the row of a build in its tab, and scroll to it when asked.
+function revealRow(id, scroll) {
+  const row = document.getElementById(id);
+  if (!row?.classList.contains("row")) return false;
+  showTab(row.dataset.tab);
+  document.querySelectorAll(".row.mark").forEach((r) => r.classList.remove("mark"));
+  row.classList.add("mark");
+  row.open = true;
+  if (scroll) row.scrollIntoView({ block: scroll });
+  return true;
+}
+
+// Scroll so the tab bar locks at the top and the panel starts under it.
+function scrollToTabs() {
+  const top = document.querySelector(".console").getBoundingClientRect().bottom + window.scrollY;
+  window.scrollTo({ top, behavior: "smooth" });
+}
+
+function setupTabs() {
+  document.querySelectorAll(".tabs [data-tab]").forEach((a) => a.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    history.pushState(null, "", `#${a.dataset.tab}`);
+    showTab(a.dataset.tab);
+    scrollToTabs();
+  }));
+}
+
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (TABS.includes(id)) {
+    showTab(id);
+  } else if (!id || !revealRow(id, "start")) {
+    showTab(defaultTab);
+  }
+}
+
+// --- The PiFinder screen ---------------------------------------------------------
+// A copy of the browse, confirm and notes views of PiFinder/ui/software.py on the
+// rev 4 panel: 176 x 176, title bar 20 px, base font 12 px, bold font 14 px.
+
+const SCR = { w: 176, h: 176, title: 20, row: 14, chars: 24 };
+const FONT_BASE = '12px "Roboto Mono", monospace';
+const FONT_BOLD = 'bold 14px "Roboto Mono", monospace';
+const ARROW = "›";
+
+function deviceAge(iso) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+function screenRow(e) {
+  if (e.kind === "pr" && e.number) return [`${e.number} `, e.title || e.label];
+  if (e.kind === "trunk") return ["• ", e.source_ref || e.label];
+  return ["", e.label];
+}
+
+function plainNotes(notes) {
+  return notes
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^#+\s*/gm, "")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\r/g, "");
+}
+
+function wrap(text, width) {
+  const lines = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      if (!line) line = word;
+      else if (line.length + 1 + word.length <= width) line += ` ${word}`;
+      else { lines.push(line); line = word; }
+      while (line.length > width) { lines.push(line.slice(0, width)); line = line.slice(width); }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+const screen = {
+  g: null,
+  channels: { stable: [], beta: [], unstable: [] },
+  phase: "browse",
+  focus: "channel",
+  ci: 0,
+  li: 0,
+  off: 0,
+  visible: 6,
+  selected: null,
+  options: [],
+  oi: 0,
+  lines: [],
+  loff: 0,
+  checking: false,
+  since: 0,
+  onSelect: null,
+  onChannel: null,
+  onRefresh: null,
+
+  entries() { return this.channels[CHANNELS[this.ci]] || []; },
+
+  text(str, x, y, font, v) {
+    this.g.font = font;
+    this.g.fillStyle = `rgb(${v},0,0)`;
+    this.g.fillText(str, x, y);
+  },
+
+  // Text that scrolls sideways when it is wider than the room, like the device's scroller.
+  scroll(str, x, y, font, v, room, now) {
+    this.g.font = font;
+    const over = this.g.measureText(str).width - room;
+    let shift = 0;
+    if (over > 0) {
+      const speed = 25;
+      const period = 1800 + (over / speed) * 1000 + 1200;
+      const t = (now - this.since) % period;
+      shift = Math.min(over, Math.max(0, ((t - 1800) / 1000) * speed));
+    }
+    this.g.save();
+    this.g.beginPath();
+    this.g.rect(x, y, room, SCR.row + 4);
+    this.g.clip();
+    this.text(str, x - shift, y, font, v);
+    this.g.restore();
+  },
+
+  separator(y) {
+    this.g.fillStyle = "rgb(64,0,0)";
+    this.g.fillRect(0, y, SCR.w, 1);
+  },
+
+  titlebar(title) {
+    this.g.fillStyle = "rgb(64,0,0)";
+    this.g.fillRect(0, 0, SCR.w, SCR.title);
+    this.text(title, 6, 2, FONT_BOLD, 0);
+  },
+
+  // Click areas of the last frame, in screen pixels: { y0, y1, act, i }.
+  hits: [],
+
+  hit(y0, y1, act, i) { this.hits.push({ y0, y1, act, i }); },
+
+  draw(now) {
+    this.hits = [];
+    const g = this.g;
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, SCR.w, SCR.h);
+    g.textBaseline = "top";
+    if (this.phase === "notes") return this.drawNotes();
+    this.titlebar("SOFTWARE");
+    if (this.phase === "confirm") return this.drawConfirm(now);
+    if (this.phase === "message") return this.drawMessage();
+    return this.drawBrowse(now);
+  },
+
+  drawBrowse(now) {
+    let y = SCR.title + 3;
+    const name = CHANNELS[this.ci];
+    const label = name[0].toUpperCase() + name.slice(1);
+    this.hit(SCR.title, y + 17, "channel");
+    if (this.focus === "channel") {
+      this.text(ARROW, 0, y, FONT_BOLD, 255);
+      this.text(label, 12, y, FONT_BOLD, 255);
+    } else {
+      this.text(label, 12, y, FONT_BASE, 128);
+    }
+    y += 17;
+    this.separator(y);
+    y += 4;
+
+    const entries = this.entries();
+    const bottom = this.checking ? SCR.h - SCR.row - 2 : SCR.h;
+    if (!entries.length) {
+      this.text("No versions", 12, y + 12, FONT_BASE, 128);
+      this.text("available", 12, y + 26, FONT_BASE, 128);
+    }
+    this.visible = Math.max(1, Math.floor((bottom - y) / SCR.row) - 1);
+    for (let i = this.off; i < entries.length; i++) {
+      const e = entries[i];
+      const [prefix, text] = screenRow(e);
+      if (this.focus === "list" && i === this.li) {
+        if (y + 2 * SCR.row > bottom) break;
+        this.hit(y, y + 2 * SCR.row, "row", i);
+        this.text(ARROW, 0, y, FONT_BOLD, 255);
+        let x = 12;
+        if (prefix) {
+          this.text(prefix, x, y, FONT_BOLD, 255);
+          x += this.g.measureText(prefix).width;
+        }
+        this.scroll(text, x, y, FONT_BOLD, 255, SCR.w - x, now);
+        y += SCR.row;
+        const detail = e.available === false
+          ? "not available"
+          : [e.built_at && `built ${deviceAge(e.built_at)}`, e.source_sha?.slice(0, 7)].filter(Boolean).join(" · ");
+        if (detail) this.scroll(detail, 12, y, FONT_BASE, 255, SCR.w - 12, now);
+        y += SCR.row;
+      } else {
+        if (y + SCR.row > bottom) break;
+        this.hit(y, y + SCR.row, "row", i);
+        const trunk = e.kind === "trunk";
+        this.text(`${prefix}${text}`.slice(0, SCR.chars - 2), 12, y, trunk ? FONT_BOLD : FONT_BASE, trunk ? 192 : 128);
+        y += SCR.row;
+      }
+    }
+    if (this.checking) this.text("Checking…", 12, SCR.h - SCR.row, FONT_BASE, 128);
+  },
+
+  drawConfirm(now) {
+    const e = this.selected;
+    let y = SCR.title + 3;
+    this.text("Update to:", 0, y, FONT_BASE, 128);
+    y += 16;
+    this.scroll(e.version || e.label, 0, y, FONT_BOLD, 255, SCR.w, now);
+    y += 15;
+    this.scroll(e.title || e.label, 0, y, FONT_BASE, 128, SCR.w, now);
+    y += 16;
+    if (e.built_at) {
+      this.text(`built ${deviceAge(e.built_at)}`, 0, y, FONT_BASE, 128);
+      y += 14;
+    }
+    this.separator(y);
+    y += 5;
+    this.options.forEach((opt, i) => {
+      const yy = y + i * SCR.row;
+      this.hit(yy, yy + SCR.row, "option", i);
+      if (i === this.oi) {
+        this.text(ARROW, 0, yy, FONT_BOLD, 255);
+        this.text(opt, 12, yy, FONT_BOLD, 255);
+      } else {
+        this.text(opt, 12, yy, FONT_BASE, 128);
+      }
+    });
+  },
+
+  drawNotes() {
+    this.titlebar("NOTES");
+    const rows = Math.floor((SCR.h - SCR.title - 4) / SCR.row);
+    this.lines.slice(this.loff, this.loff + rows).forEach((line, i) => {
+      this.text(line, 2, SCR.title + 3 + i * SCR.row, FONT_BASE, 255);
+    });
+    if (this.lines.length > rows) {
+      const bar = Math.max(8, ((SCR.h - SCR.title) * rows) / this.lines.length);
+      const top = SCR.title + ((SCR.h - SCR.title - bar) * this.loff) / Math.max(1, this.lines.length - rows);
+      this.g.fillStyle = "rgb(96,0,0)";
+      this.g.fillRect(SCR.w - 2, top, 2, bar);
+    }
+  },
+
+  drawMessage() {
+    const lines = ["This is a web page.", "", "Install the build", "on your PiFinder:", "Tools > Software Upd", "", "◀ back"];
+    lines.forEach((line, i) => this.text(line, 4, SCR.title + 14 + i * SCR.row, FONT_BASE, i === lines.length - 1 ? 128 : 255));
+  },
+
+  key(name) {
+    this.since = performance.now();
+    const entries = this.entries();
+    if (this.phase === "browse") {
+      if (name === "up" && this.focus === "list") {
+        if (this.li === 0) this.focus = "channel";
+        else { this.li -= 1; if (this.li < this.off) this.off = this.li; }
+      } else if (name === "down") {
+        if (this.focus === "channel" && entries.length) { this.focus = "list"; this.li = 0; this.off = 0; }
+        else if (this.focus === "list" && this.li < entries.length - 1) {
+          this.li += 1;
+          if (this.li >= this.off + this.visible) this.off = this.li - this.visible + 1;
+        }
+      } else if (name === "right") {
+        if (this.focus === "channel") {
+          this.ci = (this.ci + 1) % CHANNELS.length;
+          this.li = 0;
+          this.off = 0;
+          this.onChannel?.(CHANNELS[this.ci]);
+        }
+        else if (entries.length) {
+          this.selected = entries[this.li];
+          this.options = [...(this.selected.available === false ? [] : ["Install"]), ...(this.selected.notes ? ["Notes"] : []), "Cancel"];
+          this.oi = 0;
+          this.phase = "confirm";
+          this.onSelect?.(this.selected);
+        }
+      } else if (name === "square" && !this.checking) {
+        this.checking = true;
+        Promise.resolve(this.onRefresh?.()).finally(() => { this.checking = false; });
+      }
+    } else if (this.phase === "confirm") {
+      if (name === "up" && this.oi > 0) this.oi -= 1;
+      else if (name === "down" && this.oi < this.options.length - 1) this.oi += 1;
+      else if (name === "left") this.phase = "browse";
+      else if (name === "right") {
+        const opt = this.options[this.oi];
+        if (opt === "Install") this.phase = "message";
+        else if (opt === "Notes") {
+          this.lines = wrap(plainNotes(this.selected.notes), SCR.chars);
+          this.loff = 0;
+          this.phase = "notes";
+        } else this.phase = "browse";
+      }
+    } else if (this.phase === "notes") {
+      const rows = Math.floor((SCR.h - SCR.title - 4) / SCR.row);
+      if (name === "up") this.loff = Math.max(0, this.loff - 1);
+      else if (name === "down") this.loff = Math.min(Math.max(0, this.lines.length - rows), this.loff + 1);
+      else if (name === "left") this.phase = "confirm";
+    } else if (this.phase === "message") {
+      if (name === "left" || name === "right") this.phase = "confirm";
+    }
+  },
+
+  // A tab click moves the screen to the same channel.
+  showChannel(name) {
+    const i = CHANNELS.indexOf(name);
+    if (i < 0 || i === this.ci || this.phase !== "browse") return;
+    this.ci = i;
+    this.focus = "channel";
+    this.li = 0;
+    this.off = 0;
+  },
+
+  // A click or tap at screen row y: the first click selects, a second click on the same row opens it.
+  click(y) {
+    this.since = performance.now();
+    if (y < SCR.title) return this.key("left");
+    if (this.phase === "notes") {
+      const rows = Math.floor((SCR.h - SCR.title - 4) / SCR.row);
+      for (let n = 0; n < rows - 1; n++) this.key(y < (SCR.h + SCR.title) / 2 ? "up" : "down");
+      return undefined;
+    }
+    if (this.phase === "message") return this.key("left");
+    const h = this.hits.find((a) => y >= a.y0 && y < a.y1);
+    if (!h) return undefined;
+    if (h.act === "channel") {
+      if (this.focus === "channel") return this.key("right");
+      this.focus = "channel";
+    } else if (h.act === "row") {
+      if (this.focus === "list" && this.li === h.i) return this.key("right");
+      this.focus = "list";
+      this.li = h.i;
+    } else if (h.act === "option") {
+      if (this.oi === h.i) return this.key("right");
+      this.oi = h.i;
+    }
+    return undefined;
+  },
+
+  setChannels(channels) {
+    this.channels = channels;
+    if (this.li >= this.entries().length) { this.li = 0; this.off = 0; }
+  },
+};
+
+async function startScreen() {
+  const canvas = document.getElementById("oled");
+  screen.g = canvas.getContext("2d");
+  try {
+    await Promise.all([document.fonts.load(FONT_BASE), document.fonts.load(FONT_BOLD)]);
+  } catch {
+    // The fallback monospace font is good enough.
+  }
+  let running = true;
+  const frame = (now) => {
+    screen.draw(now);
+    if (running) requestAnimationFrame(frame);
+  };
+  new IntersectionObserver(([item]) => {
+    const was = running;
+    running = item.isIntersecting && !document.hidden;
+    if (running && !was) requestAnimationFrame(frame);
+  }).observe(canvas);
+  requestAnimationFrame(frame);
+
+  const device = document.getElementById("device");
+  const press = (name) => screen.key(name);
+  canvas.addEventListener("click", (ev) => {
+    device.focus({ preventScroll: true });
+    screen.click((ev.offsetY / canvas.clientHeight) * SCR.h);
+  });
+  // The wheel moves the selection only while the screen has focus, so it does not take over page scrolling.
+  let lastWheel = 0;
+  canvas.addEventListener("wheel", (ev) => {
+    if (document.activeElement !== device) return;
+    ev.preventDefault();
+    if (ev.timeStamp - lastWheel < 90 || Math.abs(ev.deltaY) < 1) return;
+    lastWheel = ev.timeStamp;
+    press(ev.deltaY > 0 ? "down" : "up");
+  }, { passive: false });
+  const keys = {
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    Enter: "right", Escape: "left", Backspace: "left", s: "square", S: "square",
+  };
+  device.addEventListener("keydown", (ev) => {
+    const name = keys[ev.key];
+    if (!name || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    ev.preventDefault();
+    press(name);
+  });
+}
+
+// --- Night mode ----------------------------------------------------------------
+
+function setupNight() {
+  const button = document.getElementById("night");
+  const apply = (on) => {
+    document.documentElement.dataset.mode = on ? "night" : "";
+    button.setAttribute("aria-pressed", String(on));
+    document.querySelector('meta[name="theme-color"]').content = on ? "#000000" : "#0b0707";
+  };
+  let saved = false;
+  try {
+    saved = localStorage.getItem("mode") === "night";
+  } catch {
+    // Storage is blocked. Night mode then lasts until the page closes.
+  }
+  apply(saved);
+  button.addEventListener("click", () => {
+    const on = button.getAttribute("aria-pressed") !== "true";
+    apply(on);
+    try {
+      localStorage.setItem("mode", on ? "night" : "day");
+    } catch {
+      // See above.
+    }
+  });
+}
+
+// --- Start ---------------------------------------------------------------------
+
+function sortedChannels(manifest) {
+  const raw = manifest.channels || {};
+  return Object.fromEntries(CHANNELS.map((c) => [c, sortEntries((raw[c] || []).filter((e) => e && e.label))]));
+}
+
+async function load(fresh) {
   const status = document.getElementById("status");
   let manifest;
   try {
-    manifest = await getJSON(MANIFEST_URL);
+    manifest = await getJSON(MANIFEST_URL, null, fresh);
   } catch (err) {
+    status.hidden = false;
     status.textContent = `The update list did not load (${err.message}). Reload the page to try again.`;
     status.classList.add("error");
     return;
@@ -426,28 +934,49 @@ async function main() {
   if (releases.status === "fulfilled") releases.value.forEach((r) => ctx.releases.set(r.tag_name, r));
   if (prs.status === "fulfilled") prs.value.items.forEach((p) => ctx.prs.set(p.number, p));
 
+  const channels = sortedChannels(manifest);
+  screen.setChannels(channels);
+  renderLatest(channels, manifest);
+  renderRecent(channels);
   renderImages(releases.status === "fulfilled" ? releases.value : null);
-
-  const channels = manifest.channels || {};
   const manifestPrs = new Set();
-  for (const name of ["stable", "beta", "unstable"]) {
-    const entries = sortEntries((channels[name] || []).filter((e) => e && e.label));
-    entries.filter((e) => e.kind === "pr").forEach((e) => manifestPrs.add(e.number));
-    renderChannel(name, entries, ctx);
+  for (const name of CHANNELS) {
+    channels[name].filter((e) => e.kind === "pr").forEach((e) => manifestPrs.add(e.number));
+    renderChannel(name, channels[name], ctx);
   }
   renderPending(manifestPrs, ctx);
+  defaultTab = channels.stable.length ? "stable" : "beta";
+  if (!fresh) screen.ci = CHANNELS.indexOf(defaultTab);
 
   const failed = [releases, prs].find((r) => r.status === "rejected");
   if (failed) {
-    status.innerHTML = `The list is complete, but some notes are missing. ${apiErrorText(failed.reason)}`;
+    status.innerHTML = `Some notes are missing. ${apiErrorText(failed.reason)}`;
     status.classList.add("warn");
   } else {
     status.hidden = true;
   }
   const gen = when(manifest.generated_at);
   if (gen) document.getElementById("generated").innerHTML = `The update list changed last on ${gen}.`;
+}
 
-  if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+async function main() {
+  setupNight();
+  // The screen and the tabs follow each other. Neither scrolls the page.
+  screen.onSelect = (entry) => {
+    revealRow(anchor(entry), null);
+    history.replaceState(null, "", `#${anchor(entry)}`);
+  };
+  screen.onChannel = (name) => {
+    showTab(name);
+    history.replaceState(null, "", `#${name}`);
+  };
+  screen.onRefresh = () => load(true);
+  startScreen();
+  setupTabs();
+  window.addEventListener("hashchange", route);
+  window.addEventListener("popstate", route);
+  await load(false);
+  route();
 }
 
 main();
