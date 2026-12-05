@@ -1,0 +1,49 @@
+# builds.pifinder.eu
+
+A static page that lists the PiFinder software builds that a PiFinder with the
+NixOS software can install. It shows the stable, beta and unstable channels.
+
+It also lists the SD card images for a new card. A NixOS image is an asset of
+its GitHub release. A Raspberry Pi OS image (version 2 and older) is a link in
+the text of its release. The newest stable image is shown as the recommended one.
+
+The PiFinder screen has little space for each build. This page shows more:
+
+- the build time in the local time zone of the reader, and the age,
+- the full release notes or the full pull request description,
+- the list of changes. For a release, the list holds the commits since the
+  previous release in the same channel. For a test build, the list holds the
+  last 30 commits of the branch up to the build.
+- the open pull requests with the `testable` label that have no build yet.
+
+## How it works
+
+There is no build step and no server code. The browser of the reader loads:
+
+1. `update-manifest.json` from the `nixos-manifest` branch of
+   brickbots/PiFinder. The PiFinder reads the same file.
+2. The GitHub releases and the `testable` pull requests from the GitHub API.
+3. The change list of a build, only when the reader opens it.
+
+So the page is always current. It needs no deploy when a new build comes out.
+
+GitHub allows 60 API requests per hour for each IP address without a login.
+A page load uses 2 requests. Each opened change list uses 1. The page keeps API
+answers for 10 minutes in `sessionStorage`. If GitHub refuses, the page still
+shows the manifest data and tells the reader why the notes are missing.
+
+## Deploy
+
+```bash
+./deploy.sh
+```
+
+This copies `site/` with rsync to general-server. The page is on
+https://builds.miker.be. `builds.pifinder.eu` works when it has a DNS record. The vhost is in
+`mrosseel/nixos-config`, `machines/general-server/caddy-service.nix`.
+
+## Local test
+
+```bash
+cd site && python3 -m http.server 8765
+```
