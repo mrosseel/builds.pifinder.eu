@@ -23,6 +23,18 @@ follows `PiFinder/ui/software.py`: the browse view, the confirm view and the
 notes view. Each tab shows one channel. The screen and the tabs follow each
 other.
 
+The **PRs** tab shows the open pull requests of brickbots/PiFinder and
+mrosseel/PiFinder as stacks. A PR is under another PR when it targets the
+branch of that PR, when it holds commits of that PR that its base branch does
+not have, or when its description says so ("stacked on #566"). The tab also
+lists the builds in the update list whose PR is closed.
+
+The **Releases** tab is a table of merged PRs against the branches `main`,
+`release` and `nixos` and the releases. A filter shows the gaps, for example
+the PRs on `nixos` that are not in a release yet, or what is new in a release.
+A NixOS release column uses the commit that the update manifest gives for that
+build. The early `v3.*-beta` tags are on a different commit.
+
 ## How it works
 
 There is no build step and no server code. The browser of the reader loads:
@@ -33,6 +45,14 @@ There is no build step and no server code. The browser of the reader loads:
 3. The change list of a build, only when the reader opens it.
 
 So the page is always current. It needs no deploy when a new build comes out.
+
+The PRs and Releases tabs read `data/prs.json` from the same server. A
+systemd timer on general-server writes it every 15 minutes:
+`machines/general-server/pifinder-prs.py` and `pifinder-prs.nix` in
+`mrosseel/nixos-config`. The script keeps a git mirror of both repositories
+with commits only (a few MB) and asks git which branch or release holds which
+PR. It uses about 2 GitHub API requests per run and needs no token.
+`deploy.sh` does not touch `data/`.
 
 The Raspberry Pi OS images are on CloudFront, which sends no CORS header. The
 vhost has a `/img-size/` route that passes only HEAD requests to CloudFront, so

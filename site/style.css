@@ -281,3 +281,78 @@ main { min-height: calc(100vh - 42px); }
   .img-row { grid-template-columns: auto minmax(0, 1fr); }
   .img-date, .img-size, .img-get { grid-column: 2; justify-content: flex-start; }
 }
+
+/* --- PRs ------------------------------------------------------------------------ */
+
+.group-h { margin: 18px 0 6px; font-size: 0.86rem; }
+.group-h:first-child { margin-top: 0; }
+.group-h span { font-weight: 400; color: var(--faint); }
+.pr-head, .pr-row {
+  display: grid; align-items: center; gap: 4px 14px;
+  grid-template-columns: minmax(0, 1fr) 11rem 6rem 9.5rem;
+  padding: 6px 12px;
+}
+.pr-head { padding-top: 0; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid var(--line); }
+.pr-row { border-bottom: 1px solid var(--line); }
+.pr-row:hover { background: var(--panel); }
+.stack { border-left: 2px solid var(--line-2); margin: 6px 0 10px; }
+.stack:hover { border-left-color: var(--red); }
+.pr-name { min-width: 0; }
+.pr-name.d1 { padding-left: 22px; }
+.pr-name.d2 { padding-left: 44px; }
+.pr-name.d3 { padding-left: 66px; }
+.pr-name.d4, .pr-name.d5 { padding-left: 88px; }
+.pr-row.child .pr-name::before { content: "└ "; color: var(--faint); font-family: var(--mono); }
+.pr-key { font-family: var(--mono); font-size: 0.82rem; white-space: nowrap; }
+.pr-title { font-weight: 700; overflow-wrap: anywhere; }
+.pr-name .sub { display: block; font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+.pr-name .sub code { font-size: 0.74rem; }
+.pr-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.pr-pills a.pill { text-decoration: none; }
+.pill.old, .pill.draft { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.pr-counts { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
+.pr-counts .behind { color: var(--amber); }
+.pr-date { font-family: var(--mono); font-size: 0.78rem; }
+.pr-date .rel { display: block; }
+
+/* --- Releases matrix ------------------------------------------------------------ */
+
+.rel-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 0 0 12px; font-size: 0.86rem; color: var(--muted); }
+.rel-controls select, .rel-controls input {
+  margin-left: 6px; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line-2);
+  background: var(--panel); color: var(--text); font: 0.86rem var(--sans);
+}
+.rel-controls input { width: 12rem; }
+.matrix { border-collapse: collapse; width: 100%; font-size: 0.84rem; }
+.matrix th { font-size: 0.7rem; font-weight: 700; color: var(--faint); text-align: center; padding: 3px 4px; white-space: nowrap; }
+.matrix th.grp { text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--line); }
+.matrix th.pr-col { text-align: left; text-transform: uppercase; letter-spacing: 0.06em; }
+.matrix thead tr:last-child th { border-bottom: 1px solid var(--line-2); background: var(--bg); }
+/* The column names stay under the tab bar. A scroll box would stop that, so
+   only a narrow screen gets one. */
+@media (min-width: 761px) {
+  .matrix thead tr:last-child th { position: sticky; top: 42px; z-index: 2; }
+}
+.matrix th.col { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); min-width: 3.4rem; }
+.matrix th.rel-col { cursor: pointer; }
+.matrix th.rel-col:hover { color: var(--red); }
+.matrix td { border-bottom: 1px solid var(--line); padding: 4px; text-align: center; }
+.matrix td.pr-col { text-align: left; padding-left: 0; }
+.matrix td.in { color: var(--green); }
+.matrix .hl { background: var(--panel-2); }
+.matrix th.hl { color: var(--red); }
+.matrix tbody tr:hover td { background: var(--panel); }
+.matrix .when { font-family: var(--mono); font-size: 0.74rem; color: var(--faint); margin-left: 6px; white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .pr-head { display: none; }
+  .pr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .pr-name { flex-basis: 100%; }
+  .pr-name.d1 { padding-left: 12px; }
+  .pr-name.d2 { padding-left: 24px; }
+  .pr-name.d3 { padding-left: 36px; }
+  .pr-name.d4, .pr-name.d5 { padding-left: 48px; }
+  .pr-date .rel { display: none; }
+  .matrix-wrap { overflow-x: auto; }
+  .matrix td.pr-col { min-width: 16rem; }
+}

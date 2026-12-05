@@ -8,7 +8,7 @@ const MANIFEST_REPO = "brickbots/PiFinder";
 const CACHE_SECONDS = 600;
 const BRANCH_COMMITS = 30;
 const CHANNELS = ["stable", "beta", "unstable"];
-const TABS = [...CHANNELS, "images"];
+const TABS = [...CHANNELS, "images", "prs", "releases"];
 const RECENT_COUNT = 8;
 
 const KIND_NAMES = { release: "Release", pr: "Test build", trunk: "Branch" };
@@ -559,6 +559,244 @@ function renderRecent(channels) {
     </a></li>`).join("");
 }
 
+// --- PR data (data/prs.json) ---------------------------------------------------
+// A timer on the server writes the file every 15 minutes from a git mirror and
+// the GitHub API (pifinder-prs.py in mrosseel/nixos-config). The browser cannot
+// ask git which commits a branch holds, and the API limit is too low for it.
+
+const PRS_URL = "data/prs.json";
+const EDGE_ORDER = { base: 0, contains: 1, text: 2 };
+
+function prHref(k) {
+  const [repo, n] = k.split("#");
+  return `https://github.com/${repo}/pull/${n}`;
+}
+
+// "brickbots/PiFinder#379" -> "brickbots#379"
+function prShort(k) {
+  return k.replace("/PiFinder", "");
+}
+
+function prLink(k) {
+  return `<a class="pr-key" href="${esc(prHref(k))}">${esc(prShort(k))}</a>`;
+}
+
+function edgeText(e) {
+  if (e.kind === "base") return `targets the branch of ${prShort(e.to)}`;
+  if (e.kind === "contains") return `holds the commits of ${prShort(e.to)}`;
+  return `the description says: “${e.note}”`;
+}
+
+// The build of a brickbots PR in the update list, and if it has the newest commit.
+function buildState(k, pr, builds) {
+  if (pr.repo !== MANIFEST_REPO) return "";
+  const b = builds.get(pr.number);
+  if (!b) return "";
+  const current = b.source_sha && b.source_sha === pr.head_sha;
+  return `<a class="pill ${current ? "open" : "old"}" href="#${esc(anchor(b))}"
+    title="${current ? "The build has the newest commit of the PR." : "The PR has newer commits than its build."}">${current ? "built" : "old build"}</a>`;
+}
+
+function prRow(k, pr, depth, via, also, builds) {
+  const pills = [
+    pr.draft ? `<span class="pill draft">draft</span>` : "",
+    pr.labels.includes("testable") ? `<span class="pill">testable</span>` : "",
+    buildState(k, pr, builds),
+  ].join(" ");
+  const counts = pr.ahead == null ? ""
+    : `<span title="Commits that the base branch does not have">+${pr.ahead}</span>`
+      + ` <span class="${pr.behind > 50 ? "behind" : ""}" title="Commits of the base branch that the PR does not have">−${pr.behind}</span>`;
+  const notes = [
+    via ? esc(edgeText(via)) : `into <code>${esc(pr.repo.split("/")[0])}:${esc(pr.base)}</code>`,
+    ...also.map((e) => `also ${esc(edgeText(e))}`),
+  ];
+  return `<div class="pr-row${depth ? " child" : ""}" id="pr-${esc(slug(k))}">
+    <span class="pr-name d${Math.min(depth, 5)}">
+      ${prLink(k)} <span class="pr-title">${esc(pr.title)}</span>
+      <span class="sub">${notes.join(" · ")} · by ${esc(pr.author || "unknown")}</span>
+    </span>
+    <span class="pr-pills">${pills}</span>
+    <span class="pr-counts">${counts}</span>
+    <span class="pr-date">${cell(pr.updated_at)}</span>
+  </div>`;
+}
+
+function renderPrs(data, channels) {
+  const list = document.querySelector('[data-list="prs"]');
+  if (!data) {
+    list.replaceChildren(el(`<p class="empty">The PR data did not load. The server writes it every 15 minutes.</p>`));
+    return;
+  }
+  const open = Object.fromEntries(Object.entries(data.prs).filter(([, pr]) => pr.state === "open"));
+  document.querySelector('[data-count="prs"]').textContent = String(Object.keys(open).length);
+
+  const builds = new Map();
+  for (const c of CHANNELS) {
+    for (const e of channels[c]) if (e.kind === "pr" && !builds.has(e.number)) builds.set(e.number, e);
+  }
+
+  const parents = {};
+  const children = {};
+  for (const e of data.edges) {
+    if (!open[e.from] || !open[e.to]) continue;
+    (parents[e.from] ||= []).push(e);
+  }
+  // A PR with more than one parent shows under the first: base, then contains, then text.
+  for (const [k, es] of Object.entries(parents)) {
+    es.sort((a, b) => EDGE_ORDER[a.kind] - EDGE_ORDER[b.kind]);
+    (children[es[0].to] ||= []).push(k);
+  }
+  const byUpdate = (a, b) => Date.parse(open[b].updated_at) - Date.parse(open[a].updated_at);
+  const roots = Object.keys(open).filter((k) => !parents[k]);
+  const stacks = roots.filter((k) => children[k]).sort(byUpdate);
+  const single = roots.filter((k) => !children[k]).sort(byUpdate);
+
+  const seen = new Set();
+  const tree = (k, depth) => {
+    if (seen.has(k)) return "";
+    seen.add(k);
+    const [via, ...also] = parents[k] || [];
+    return prRow(k, open[k], depth, via, also, builds)
+      + (children[k] || []).sort(byUpdate).map((c) => tree(c, depth + 1)).join("");
+  };
+  const head = `<div class="pr-head"><span>Pull request</span><span>State</span><span title="Commits ahead and behind the base branch">Commits</span><span>Updated</span></div>`;
+
+  // Builds in the update list whose PR is closed or merged.
+  const closed = [];
+  for (const c of CHANNELS) {
+    for (const e of channels[c]) {
+      if (e.kind !== "pr") continue;
+      const pr = data.prs[`${MANIFEST_REPO}#${e.number}`];
+      if (pr && pr.state !== "open") closed.push({ e, pr, c });
+    }
+  }
+
+  list.replaceChildren(el(`<div>
+    <h3 class="group-h">Stacks <span>${stacks.length}</span></h3>
+    ${head}${stacks.map((k) => `<div class="stack">${tree(k, 0)}</div>`).join("")}
+    ${closed.length ? `<h3 class="group-h">Builds of closed PRs <span>${closed.length}</span></h3>
+      <p class="explain">The update list still offers these builds, but their pull requests are closed.</p>
+      <div class="closed-builds">${closed.map(({ e, pr, c }) => `<div class="pr-row">
+        <span class="pr-name">${prLink(`${MANIFEST_REPO}#${e.number}`)} <span class="pr-title">${esc(pr.title)}</span>
+          <span class="sub"><a href="#${esc(anchor(e))}">build ${esc(e.label)}</a> in ${esc(c)}</span></span>
+        <span class="pr-pills"><span class="pill ${pr.state === "merged" ? "merged" : "closed"}">${esc(pr.state)}</span></span>
+        <span class="pr-counts"></span>
+        <span class="pr-date">${cell(pr.merged_at || pr.closed_at)}</span>
+      </div>`).join("")}</div>` : ""}
+    <h3 class="group-h">Other open PRs <span>${single.length}</span></h3>
+    ${head}${single.map((k) => tree(k, 0)).join("")}
+  </div>`));
+}
+
+// The filters of the Releases tab: the gaps between branches and releases,
+// and one "new in" filter for each release.
+function releaseFilters(cols) {
+  const byId = Object.fromEntries(cols.map((c) => [c.id, c]));
+  const newest = (line) => cols.find((c) => c.kind === "release" && c.line === line);
+  const lines = [...new Set(cols.filter((c) => c.kind === "release").map((c) => c.line))];
+  const filters = [{ id: "all", label: "All PRs that not every column holds", test: () => true }];
+  const nixos = byId["mrosseel/nixos"];
+  const main = byId["brickbots/main"];
+  const v3 = newest(lines[0]);
+  const v2 = newest(lines[1]);
+  if (nixos && v3) {
+    filters.push({ id: "nixos-unreleased", label: `On nixos, not in ${v3.label}`, test: (s) => s.has(nixos.id) && !s.has(v3.id) });
+  }
+  if (main && v2) {
+    filters.push({ id: "main-unreleased", label: `On main, not in ${v2.label}`, test: (s) => s.has(main.id) && !s.has(v2.id) });
+  }
+  if (main && nixos) {
+    filters.push({ id: "main-not-nixos", label: "On main, not on nixos", test: (s) => s.has(main.id) && !s.has(nixos.id) });
+    filters.push({ id: "nixos-not-main", label: "On nixos, not on main", test: (s) => s.has(nixos.id) && !s.has(main.id) });
+  }
+  cols.forEach((c, i) => {
+    if (c.kind !== "release") return;
+    const prev = cols.slice(i + 1).find((p) => p.kind === "release" && p.line === c.line);
+    filters.push({
+      id: `new-${c.id}`, col: c.id, label: `New in ${c.label}${prev ? ` (since ${prev.label})` : ""}`,
+      test: (s) => s.has(c.id) && !(prev && s.has(prev.id)),
+    });
+  });
+  return filters;
+}
+
+function colLabel(c) {
+  return c.kind === "branch" ? c.label : c.label.replace(/^v/, "").replace(/-beta$/, "β");
+}
+
+function renderReleases(data) {
+  const list = document.querySelector('[data-list="releases"]');
+  if (!data) {
+    list.replaceChildren(el(`<p class="empty">The PR data did not load. The server writes it every 15 minutes.</p>`));
+    return;
+  }
+  const cols = data.columns;
+  const rows = Object.entries(data.placement)
+    .map(([k, hits]) => ({ k, pr: data.prs[k], set: new Set(hits) }))
+    .filter((r) => r.pr)
+    .sort((a, b) => Date.parse(b.pr.merged_at) - Date.parse(a.pr.merged_at));
+  const filters = releaseFilters(cols);
+  const select = document.getElementById("rel-filter");
+  const find = document.getElementById("rel-find");
+  select.innerHTML = filters.map((f) => `<option value="${esc(f.id)}">${esc(f.label)}</option>`).join("");
+
+  // Group headers: the branches, then one group per major version.
+  const groups = [];
+  for (const c of cols) {
+    const name = c.kind === "branch" ? "Branches" : `${c.line} releases`;
+    if (groups.at(-1)?.name === name) groups.at(-1).n += 1;
+    else groups.push({ name, n: 1 });
+  }
+
+  const draw = () => {
+    const f = filters.find((x) => x.id === select.value) || filters[0];
+    const q = find.value.trim().toLowerCase();
+    const shown = rows.filter((r) => f.test(r.set)
+      && (!q || r.pr.title.toLowerCase().includes(q) || prShort(r.k).includes(q) || `#${r.pr.number}` === q || String(r.pr.number) === q));
+    document.getElementById("rel-count").textContent = `${shown.length} of ${rows.length} PRs`;
+    const th = cols.map((c) => `<th class="col${c.id === f.col ? " hl" : ""}${c.kind === "release" ? " rel-col" : ""}"
+      data-col="${esc(c.id)}" title="${esc(c.label)} · ${esc(c.sha.slice(0, 7))} · ${esc(shortDate(c.date))}">${esc(colLabel(c))}</th>`).join("");
+    list.replaceChildren(el(`<div class="matrix-wrap"><table class="matrix">
+      <thead>
+        <tr><th></th>${groups.map((g) => `<th class="grp" colspan="${g.n}">${esc(g.name)}</th>`).join("")}</tr>
+        <tr><th class="pr-col">Pull request</th>${th}</tr>
+      </thead>
+      <tbody>${shown.map((r) => `<tr>
+        <td class="pr-col">${prLink(r.k)} <span class="pr-title">${esc(r.pr.title)}</span>
+          <span class="when">${esc(shortDate(r.pr.merged_at))}</span></td>
+        ${cols.map((c) => `<td class="${r.set.has(c.id) ? "in" : ""}${c.id === f.col ? " hl" : ""}">${r.set.has(c.id) ? "●" : ""}</td>`).join("")}
+      </tr>`).join("")}</tbody>
+    </table></div>`));
+    if (!shown.length) list.append(el(`<p class="empty">No PRs match.</p>`));
+  };
+
+  select.onchange = draw;
+  find.oninput = draw;
+  list.onclick = (ev) => {
+    const th = ev.target.closest("th.rel-col");
+    if (!th) return;
+    const id = `new-${th.dataset.col}`;
+    select.value = select.value === id ? "all" : id;
+    draw();
+  };
+  draw();
+}
+
+async function loadPrs(channels) {
+  let data = null;
+  try {
+    // A small file that changes every 15 minutes: always ask the server.
+    const res = await fetch(PRS_URL, { cache: "no-cache" });
+    if (res.ok) data = await res.json();
+  } catch {
+    // The tabs say that the data is missing.
+  }
+  const age = data ? `The data is from ${when(data.generated_at)}.` : "";
+  document.querySelectorAll(".data-age").forEach((s) => { s.innerHTML = age; });
+  renderPrs(data, channels);
+  renderReleases(data);
+}
+
 // --- Tabs ----------------------------------------------------------------------
 
 let defaultTab = "beta";
@@ -1065,6 +1303,7 @@ async function load(fresh) {
     renderChannel(name, channels[name], ctx);
   }
   renderPending(manifestPrs, ctx);
+  loadPrs(channels);
   defaultTab = channels.stable.length ? "stable" : "beta";
   if (!fresh) {
     screen.ci = CHANNELS.indexOf(defaultTab);

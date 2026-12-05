@@ -50,6 +50,8 @@
     <a role="tab" href="#beta" data-tab="beta">Beta <span class="count" data-count="beta"></span></a>
     <a role="tab" href="#unstable" data-tab="unstable">Unstable <span class="count" data-count="unstable"></span></a>
     <a role="tab" href="#images" data-tab="images">SD images <span class="count" data-count="images"></span></a>
+    <a role="tab" href="#prs" data-tab="prs">PRs <span class="count" data-count="prs"></span></a>
+    <a role="tab" href="#releases" data-tab="releases">Releases</a>
   </div>
 </nav>
 
@@ -79,6 +81,27 @@
       See the <a href="https://pifinder.readthedocs.io/en/release/software.html">software setup guide</a>.
     </p>
     <div class="list" data-list="images"></div>
+  </section>
+
+  <section class="panel" role="tabpanel" data-panel="prs" hidden>
+    <p class="explain">
+      Open pull requests of brickbots/PiFinder and mrosseel/PiFinder. A PR under another PR needs it.
+      <span class="data-age"></span>
+    </p>
+    <div class="list" data-list="prs"></div>
+  </section>
+
+  <section class="panel" role="tabpanel" data-panel="releases" hidden>
+    <p class="explain">
+      Merged pull requests and the branches and releases that hold them. A PR that all columns hold is not shown.
+      Click a release to see what is new in it. <span class="data-age"></span>
+    </p>
+    <div class="rel-controls">
+      <label>Show <select id="rel-filter" autocomplete="off"></select></label>
+      <label>Find <input id="rel-find" type="search" autocomplete="off" placeholder="title or number"></label>
+      <span id="rel-count" class="muted"></span>
+    </div>
+    <div class="list" data-list="releases"></div>
   </section>
 </main>
 
