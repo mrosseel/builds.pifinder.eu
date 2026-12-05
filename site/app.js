@@ -595,14 +595,16 @@ function edgeText(e) {
   return `the description says: “${e.note}”`;
 }
 
-// The build of a brickbots PR in the update list, and if it has the newest commit.
+const RUN_URL = `https://github.com/${MANIFEST_REPO}/actions/runs/`;
+
+// The build pill of a brickbots PR. It links to the failed or running build,
+// else to the build in the update list.
 function buildState(k, pr, builds) {
-  if (pr.repo !== MANIFEST_REPO) return "";
+  const st = nodeState(pr, builds);
+  if (!BUILD_STATES.has(st)) return "";
   const b = builds.get(pr.number);
-  if (!b) return "";
-  const current = b.source_sha && b.source_sha === pr.head_sha;
-  return `<a class="pill ${current ? "open" : "old"}" href="#${esc(anchor(b))}"
-    title="${current ? "The build has the newest commit of the PR." : "The PR has newer commits than its build."}">${current ? "built" : "old build"}</a>`;
+  const href = ["failed", "building"].includes(st) || !b ? RUN_URL + pr.ci.run : `#${anchor(b)}`;
+  return `<a class="pill ${PILL_CLASS[st]}" href="${esc(href)}" title="${esc(stateTitle(st, pr))}">${STATE_TEXT[st]}</a>`;
 }
 
 function prRow(k, pr, depth, via, also, builds) {
@@ -650,15 +652,45 @@ function isStale(pr) {
   return Date.now() - Date.parse(pr.updated_at) > STALE_DAYS * 86400e3;
 }
 
-// The state of a node: the build of the PR, else draft or stale.
+// A build of an older commit is "old" only when the newest commit is this many
+// hours old and has no build. The build of a new commit takes about one hour.
+const BUILD_GRACE_HOURS = 24;
+
+// The state of a node: the build of the PR, else draft or stale. pr.ci is the
+// newest build run of the head commit (from data/prs.json).
 function nodeState(pr, builds) {
   const b = pr.repo === MANIFEST_REPO ? builds.get(pr.number) : null;
-  if (b) return b.source_sha === pr.head_sha ? "built" : "oldbuild";
+  const ci = pr.ci?.state;
+  if (ci === "failed") return "failed";
+  if (b && b.source_sha === pr.head_sha) return "built";
+  if (ci === "running") return "building";
+  // The update list on the page can be older than data/prs.json.
+  if (ci === "passed") return "built";
+  if (b) {
+    const since = Date.parse(pr.head_at || pr.updated_at);
+    return Date.now() - since < BUILD_GRACE_HOURS * 3600e3 ? "built" : "oldbuild";
+  }
   if (pr.draft) return "draft";
   return isStale(pr) ? "stale" : "plain";
 }
 
-const STATE_TEXT = { built: "built", oldbuild: "old build", draft: "draft", stale: "", plain: "" };
+const STATE_TEXT = {
+  built: "built", oldbuild: "old build", failed: "build failed", building: "building",
+  draft: "draft", stale: "", plain: "",
+};
+const BUILD_STATES = new Set(["built", "oldbuild", "failed", "building"]);
+const PILL_CLASS = { built: "open", oldbuild: "old", failed: "failed", building: "building" };
+
+function stateTitle(st, pr) {
+  if (st === "failed") return "The build of the newest commit failed.";
+  if (st === "building") return "The newest commit is building now.";
+  if (st === "oldbuild") {
+    return pr.ci?.state === "cancelled"
+      ? "The build of the newest commit was cancelled. The update list has an older commit."
+      : `The newest commit has no build after ${BUILD_GRACE_HOURS} hours. The update list has an older commit.`;
+  }
+  return "The update list has the newest commit, or will have it soon.";
+}
 
 // The stacks as a graph: one column for each level, the base branch on the
 // left. A PR is on the same line as its first child. An edge from a second
@@ -788,7 +820,9 @@ function renderPrs(data, channels) {
       <span class="lg contains"></span>holds the commits
       <span class="lg text"></span>named in the text
       <span class="lb st-built"></span>build is current
-      <span class="lb st-oldbuild"></span>build is old
+      <span class="lb st-building"></span>building
+      <span class="lb st-failed"></span>build failed
+      <span class="lb st-oldbuild"></span>build is old (${BUILD_GRACE_HOURS} h)
       <span class="lb st-draft"></span>draft
       <span class="lb st-stale"></span>no update in ${STALE_DAYS} days
     </p>
@@ -962,6 +996,27 @@ async function loadPrs(channels) {
   document.querySelectorAll(".data-age").forEach((s) => { s.innerHTML = age; });
   renderPrs(data, channels);
   renderReleases(data);
+  markBuildRows(data, channels);
+}
+
+// A pill on each PR build row whose newest commit failed, is building, or has
+// no build: the row itself shows an older commit.
+function markBuildRows(data, channels) {
+  if (!data) return;
+  const builds = new Map();
+  for (const c of CHANNELS) {
+    for (const e of channels[c]) if (e.kind === "pr" && !builds.has(e.number)) builds.set(e.number, e);
+  }
+  for (const [n, e] of builds) {
+    const pr = data.prs[`${MANIFEST_REPO}#${n}`];
+    const row = document.getElementById(anchor(e));
+    if (!pr || pr.state !== "open" || !row) continue;
+    const st = nodeState(pr, builds);
+    if (st === "built") continue;
+    row.querySelector(".pill-ci")?.remove();
+    const pill = el(`<span class="pill-ci">${buildState(`${MANIFEST_REPO}#${n}`, pr, builds)}</span>`);
+    row.querySelector(".c-name .sub")?.after(pill);
+  }
 }
 
 // --- Tabs ----------------------------------------------------------------------
