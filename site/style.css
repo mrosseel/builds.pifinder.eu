@@ -293,7 +293,6 @@ main { min-height: calc(100vh - 42px); }
 .legend .lg.text { border-top-style: dotted; }
 .legend .lb { display: inline-block; width: 12px; height: 10px; border: 1.5px solid var(--line-2); border-radius: 2px; margin-left: 8px; }
 .legend .lb.st-built { border-color: var(--green); }
-.legend .lb.st-oldbuild { border-color: var(--amber); }
 .legend .lb.st-failed { border-color: var(--red); }
 .legend .lb.st-building { border-style: dashed; border-color: var(--green); }
 .legend .lb.st-draft { border-style: dashed; border-color: var(--muted); }
@@ -313,7 +312,6 @@ main { min-height: calc(100vh - 42px); }
 .graph .node:hover rect, .graph .node:focus rect { fill: var(--panel-2); stroke: var(--red-2); }
 .graph .node.sel rect { stroke: var(--red); fill: var(--red-deep); }
 .graph .node.st-built rect { stroke: var(--green); }
-.graph .node.st-oldbuild rect { stroke: var(--amber); }
 .graph .node.st-failed rect { stroke: var(--red); stroke-width: 2.5; }
 .graph .node.st-building rect { stroke: var(--green); stroke-dasharray: 4 3; }
 .graph .node.st-draft rect { stroke-dasharray: 4 3; }
@@ -321,7 +319,6 @@ main { min-height: calc(100vh - 42px); }
 .graph .nk { fill: var(--red-2); font: 11px var(--mono); }
 .graph .ns { fill: var(--faint); font: 10px var(--mono); }
 .graph .node.st-built .ns { fill: var(--green); }
-.graph .node.st-oldbuild .ns { fill: var(--amber); }
 .graph .node.st-failed .ns { fill: var(--red); }
 .graph .node.st-building .ns { fill: var(--green); }
 .graph .nt { fill: var(--text); font: 700 12px var(--sans); }
@@ -338,7 +335,6 @@ main { min-height: calc(100vh - 42px); }
 .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip .ca { font-family: var(--mono); font-size: 0.72rem; color: var(--faint); white-space: nowrap; }
 .chip.st-built { border-color: var(--green); }
-.chip.st-oldbuild { border-color: var(--amber); }
 .chip.st-failed { border-color: var(--red); border-width: 2px; }
 .chip.st-building { border-color: var(--green); border-style: dashed; }
 .chip.st-draft { border-style: dashed; }

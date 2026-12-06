@@ -603,7 +603,7 @@ function buildState(k, pr, builds) {
   const st = nodeState(pr, builds);
   if (!BUILD_STATES.has(st)) return "";
   const b = builds.get(pr.number);
-  const href = ["failed", "building"].includes(st) || !b ? RUN_URL + pr.ci.run : `#${anchor(b)}`;
+  const href = pr.ci && (st !== "built" || !b) ? RUN_URL + pr.ci.run : `#${anchor(b)}`;
   return `<a class="pill ${PILL_CLASS[st]}" href="${esc(href)}" title="${esc(stateTitle(st, pr))}">${STATE_TEXT[st]}</a>`;
 }
 
@@ -652,9 +652,10 @@ function isStale(pr) {
   return Date.now() - Date.parse(pr.updated_at) > STALE_DAYS * 86400e3;
 }
 
-// A build of an older commit is "old" only when the newest commit is this many
-// hours old and has no build. The build of a new commit takes about one hour.
-const BUILD_GRACE_HOURS = 24;
+// The newest commit of a PR with a build must have its own build after this
+// many hours. A running build shows as "building". prs.json is up to 15
+// minutes old, so a new commit can show no run for a short time.
+const BUILD_GRACE_HOURS = 1;
 
 // The state of a node: the build of the PR, else draft or stale. pr.ci is the
 // newest build run of the head commit (from data/prs.json).
@@ -668,28 +669,27 @@ function nodeState(pr, builds) {
   if (ci === "passed") return "built";
   if (b) {
     const since = Date.parse(pr.head_at || pr.updated_at);
-    return Date.now() - since < BUILD_GRACE_HOURS * 3600e3 ? "built" : "oldbuild";
+    return Date.now() - since < BUILD_GRACE_HOURS * 3600e3 ? "built" : "failed";
   }
   if (pr.draft) return "draft";
   return isStale(pr) ? "stale" : "plain";
 }
 
 const STATE_TEXT = {
-  built: "built", oldbuild: "old build", failed: "build failed", building: "building",
+  built: "built", failed: "build failed", building: "building",
   draft: "draft", stale: "", plain: "",
 };
-const BUILD_STATES = new Set(["built", "oldbuild", "failed", "building"]);
-const PILL_CLASS = { built: "open", oldbuild: "old", failed: "failed", building: "building" };
+const BUILD_STATES = new Set(["built", "failed", "building"]);
+const PILL_CLASS = { built: "open", failed: "failed", building: "building" };
 
+// "build failed" has three causes. The title gives the cause.
 function stateTitle(st, pr) {
-  if (st === "failed") return "The build of the newest commit failed.";
   if (st === "building") return "The newest commit is building now.";
-  if (st === "oldbuild") {
-    return pr.ci?.state === "cancelled"
-      ? "The build of the newest commit was cancelled. The update list has an older commit."
-      : `The newest commit has no build after ${BUILD_GRACE_HOURS} hours. The update list has an older commit.`;
-  }
-  return "The update list has the newest commit, or will have it soon.";
+  if (st === "built") return "The update list has the newest commit, or will have it soon.";
+  const older = pr.ci?.state === "failed" ? "" : " The update list has an older commit.";
+  if (pr.ci?.state === "failed") return "The build of the newest commit failed.";
+  if (pr.ci?.state === "cancelled") return `The build of the newest commit was cancelled.${older}`;
+  return `The newest commit has no build after ${BUILD_GRACE_HOURS} hour.${older}`;
 }
 
 // The stacks as a graph: one column for each level, the base branch on the
@@ -822,7 +822,6 @@ function renderPrs(data, channels) {
       <span class="lb st-built"></span>build is current
       <span class="lb st-building"></span>building
       <span class="lb st-failed"></span>build failed
-      <span class="lb st-oldbuild"></span>build is old (${BUILD_GRACE_HOURS} h)
       <span class="lb st-draft"></span>draft
       <span class="lb st-stale"></span>no update in ${STALE_DAYS} days
     </p>
