@@ -294,6 +294,7 @@ main { min-height: calc(100vh - 42px); }
 .legend .lb { display: inline-block; width: 12px; height: 10px; border: 1.5px solid var(--line-2); border-radius: 2px; margin-left: 8px; }
 .legend .lb.st-built { border-color: var(--green); }
 .legend .lb.st-failed { border-color: var(--red); }
+.legend .lb.st-canclose { border-color: var(--violet); }
 .legend .lb.st-building { border-style: dashed; border-color: var(--green); }
 .legend .lb.st-draft { border-style: dashed; border-color: var(--muted); }
 .legend .lb.st-stale { opacity: 0.45; }
@@ -313,6 +314,8 @@ main { min-height: calc(100vh - 42px); }
 .graph .node.sel rect { stroke: var(--red); fill: var(--red-deep); }
 .graph .node.st-built rect { stroke: var(--green); }
 .graph .node.st-failed rect { stroke: var(--red); stroke-width: 2.5; }
+.graph .node.st-canclose rect { stroke: var(--violet); }
+.graph .node.st-canclose .ns { fill: var(--violet); }
 .graph .node.st-building rect { stroke: var(--green); stroke-dasharray: 4 3; }
 .graph .node.st-draft rect { stroke-dasharray: 4 3; }
 .graph .node.st-stale { opacity: 0.5; }
@@ -336,6 +339,8 @@ main { min-height: calc(100vh - 42px); }
 .chip .ca { font-family: var(--mono); font-size: 0.72rem; color: var(--faint); white-space: nowrap; }
 .chip.st-built { border-color: var(--green); }
 .chip.st-failed { border-color: var(--red); border-width: 2px; }
+.chip.st-canclose { border-color: var(--violet); }
+.chip.st-canclose .ca { color: var(--violet); }
 .chip.st-building { border-color: var(--green); border-style: dashed; }
 .chip.st-draft { border-style: dashed; }
 .chip.st-stale { opacity: 0.6; }
@@ -344,6 +349,15 @@ main { min-height: calc(100vh - 42px); }
 
 .pr-detail { margin: 8px 0; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); }
 .pr-detail .pr-row { border-bottom: 0; }
+.pr-fact { margin: 0; padding: 0 12px 8px; font-size: 0.82rem; color: var(--muted); }
+.pr-fact.can-close { color: var(--violet); }
+.pr-body { margin: 0 12px 10px; border-top: 1px solid var(--line); }
+.pr-body > summary { cursor: pointer; padding: 6px 0; font-size: 0.84rem; color: var(--text); }
+.pr-body pre { margin: 0 0 6px; padding: 8px 10px; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: 4px; font-size: 0.78rem; color: var(--text); }
+.target { margin: 0 0 10px; }
+.target-h { margin: 10px 0 6px; font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+.target-h span { color: var(--faint); }
+.chip .cb { font-family: var(--mono); font-size: 0.72rem; color: var(--amber); white-space: nowrap; }
 .pr-detail .sub-list { margin: 0; padding: 0 12px 8px; font-size: 0.8rem; color: var(--muted); }
 .pr-row {
   display: grid; align-items: center; gap: 4px 14px;

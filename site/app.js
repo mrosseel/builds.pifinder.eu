@@ -628,7 +628,39 @@ function prRow(k, pr, depth, via, also, builds) {
     <span class="pr-pills">${pills}</span>
     <span class="pr-counts">${counts}</span>
     <span class="pr-date">${cell(pr.updated_at)}</span>
-  </div>`;
+  </div>${forkText(pr)}${mergedText(pr)}${bodyBlock(pr)}`;
+}
+
+// Where the PR branched off, and how far its base branch moved since.
+function forkText(pr) {
+  if (!pr.fork_at) return "";
+  const behind = pr.behind ? `, which has ${pr.behind} newer commits` : "";
+  return `<p class="pr-fact">Branched off <code>${esc(pr.repo.split("/")[0])}:${esc(pr.base)}</code>
+    on ${esc(shortDate(pr.fork_at))} (${esc(relative(new Date(pr.fork_at)))})${behind}.
+    The PR has ${pr.ahead ?? "?"} commits of its own.</p>`;
+}
+
+// The main branches that already hold the work of the PR.
+function mergedText(pr) {
+  const m = pr.merged_in || [];
+  if (!m.length) return "";
+  const where = m.map((x) => `<code>${esc(x.branch)}</code>`).join(", ");
+  const how = m.every((x) => x.how === "commit")
+    ? "hold the newest commit of this PR"
+    : `have the message of each commit of this PR (${m.find((x) => x.commits)?.commits} commits), so a squash merge or a cherry-pick took them`;
+  return `<p class="pr-fact can-close">Can close: ${where} ${how}. Check, then close the PR.</p>`;
+}
+
+// The description of an open PR: the first line shows, a click shows all.
+function bodyBlock(pr) {
+  const body = (pr.body || "").replace(/\r/g, "").trim();
+  if (!body) return "";
+  // The first line of text: no heading, table or comment, and no list mark.
+  const text = body
+    .replace(/^\s*(#.*|\|.*|<!--.*|.*Generated with.*)$/gm, "")
+    .replace(/^\s*([-*>]|\d+\.)\s+/gm, "");
+  const first = cut(plainNotes(text).split("\n").find((l) => l.trim()) || "Description", 140);
+  return `<details class="pr-body"><summary>${esc(first)}</summary><pre>${esc(body)}</pre></details>`;
 }
 
 // "3d", "5w", "4mo", "2y": the age of an update, short enough for a graph node.
@@ -660,6 +692,7 @@ const BUILD_GRACE_HOURS = 1;
 // The state of a node: the build of the PR, else draft or stale. pr.ci is the
 // newest build run of the head commit (from data/prs.json).
 function nodeState(pr, builds) {
+  if (pr.merged_in?.length) return "canclose";
   const b = pr.repo === MANIFEST_REPO ? builds.get(pr.number) : null;
   const ci = pr.ci?.state;
   if (ci === "failed") return "failed";
@@ -676,7 +709,7 @@ function nodeState(pr, builds) {
 }
 
 const STATE_TEXT = {
-  built: "built", failed: "build failed", building: "building",
+  built: "built", failed: "build failed", building: "building", canclose: "can close",
   draft: "draft", stale: "", plain: "",
 };
 const BUILD_STATES = new Set(["built", "failed", "building"]);
@@ -768,6 +801,7 @@ function prChip(k, pr, builds) {
     <span class="ck">${esc(prShort(k))}</span>
     <span class="ct">${esc(cut(pr.title, 46))}</span>
     <span class="ca">${esc([STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · "))}</span>
+    ${pr.behind > 50 ? `<span class="cb" title="Its base branch has ${pr.behind} newer commits">−${pr.behind}</span>` : ""}
   </button>`;
 }
 
@@ -800,8 +834,24 @@ function renderPrs(data, channels) {
   const roots = Object.keys(open).filter((k) => !parents[k]);
   const stacks = roots.filter((k) => children[k]).sort(byUpdate);
   const single = roots.filter((k) => !children[k]).sort(byUpdate);
-  const recent = single.filter((k) => !isStale(open[k]));
-  const stale = single.filter((k) => isStale(open[k]));
+  const canClose = Object.keys(open).filter((k) => open[k].merged_in?.length).sort(byUpdate);
+  const loose = single.filter((k) => !open[k].merged_in?.length);
+  // The loose PRs by target branch, the biggest group first.
+  const targets = new Map();
+  for (const k of loose) {
+    const t = `${open[k].repo.split("/")[0]}:${open[k].base}`;
+    if (!targets.has(t)) targets.set(t, []);
+    targets.get(t).push(k);
+  }
+  const looseGroups = [...targets].sort((a, b) => b[1].length - a[1].length);
+  const looseHtml = looseGroups.map(([t, ks]) => {
+    const recent = ks.filter((k) => !isStale(open[k]));
+    const stale = ks.filter((k) => isStale(open[k]));
+    return `<div class="target"><h4 class="target-h">into <code>${esc(t)}</code> <span>${ks.length}</span></h4>
+      <div class="chips">${recent.map((k) => prChip(k, open[k], builds)).join("")}</div>
+      ${stale.length ? `<details class="older"><summary>${stale.length} PRs with no update in ${STALE_DAYS} days</summary>
+        <div class="chips">${stale.map((k) => prChip(k, open[k], builds)).join("")}</div></details>` : ""}</div>`;
+  }).join("");
 
   // Builds in the update list whose PR is closed or merged.
   const closed = [];
@@ -822,15 +872,16 @@ function renderPrs(data, channels) {
       <span class="lb st-built"></span>build is current
       <span class="lb st-building"></span>building
       <span class="lb st-failed"></span>build failed
+      <span class="lb st-canclose"></span>can close
       <span class="lb st-draft"></span>draft
       <span class="lb st-stale"></span>no update in ${STALE_DAYS} days
     </p>
     ${stackGraph(stacks, open, parents, children, builds, byUpdate)}
     <div class="pr-detail" hidden></div>
-    <h3 class="group-h">Other open PRs <span>${recent.length} updated in the last ${STALE_DAYS} days</span></h3>
-    <div class="chips">${recent.map((k) => prChip(k, open[k], builds)).join("")}</div>
-    ${stale.length ? `<details class="older"><summary>${stale.length} PRs with no update in ${STALE_DAYS} days</summary>
-      <div class="chips">${stale.map((k) => prChip(k, open[k], builds)).join("")}</div></details>` : ""}
+    ${canClose.length ? `<h3 class="group-h">Can close <span>${canClose.length} PRs whose work is already on a main branch</span></h3>
+      <div class="chips">${canClose.map((k) => prChip(k, open[k], builds)).join("")}</div>` : ""}
+    <h3 class="group-h">Other open PRs <span>${loose.length} PRs that no other PR needs, by target branch</span></h3>
+    ${looseHtml}
     ${closed.length ? `<h3 class="group-h">Builds of closed PRs <span>${closed.length} still in the update list</span></h3>
       <div class="chips">${closed.map(({ e, pr }) => `<a class="chip st-${pr.state}" href="#${esc(anchor(e))}" title="${esc(pr.title)}">
         <span class="ck">${MANIFEST_OWNER}#${e.number}</span><span class="ct">${esc(cut(pr.title, 46))}</span>
