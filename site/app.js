@@ -591,7 +591,11 @@ function prLink(k) {
 
 function edgeText(e) {
   if (e.kind === "base") return `targets the branch of ${prShort(e.to)}`;
-  if (e.kind === "contains") return `holds the commits of ${prShort(e.to)}`;
+  if (e.kind === "contains") {
+    return e.behind
+      ? `holds the commits of ${prShort(e.to)} (${e.behind} behind)`
+      : `holds the commits of ${prShort(e.to)}`;
+  }
   return `the description says: “${e.note}”`;
 }
 
@@ -825,9 +829,10 @@ function renderPrs(data, channels) {
     if (!open[e.from] || !open[e.to]) continue;
     (parents[e.from] ||= []).push(e);
   }
-  // A PR with more than one parent shows after the first: base, then contains, then text.
+  // A PR with more than one parent shows after the first: base, then contains
+  // (up-to-date before behind), then text.
   for (const [k, es] of Object.entries(parents)) {
-    es.sort((a, b) => EDGE_ORDER[a.kind] - EDGE_ORDER[b.kind]);
+    es.sort((a, b) => (EDGE_ORDER[a.kind] - EDGE_ORDER[b.kind]) || ((a.behind || 0) - (b.behind || 0)));
     (children[es[0].to] ||= []).push(k);
   }
   const byUpdate = (a, b) => Date.parse(open[b].updated_at) - Date.parse(open[a].updated_at);
