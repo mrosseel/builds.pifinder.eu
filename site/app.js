@@ -1493,6 +1493,9 @@ async function startScreen() {
     screen.key(name);
     screen.paint();
   };
+  for (const button of device.querySelectorAll(".keypad button")) {
+    button.addEventListener("click", () => press(button.dataset.key));
+  }
   canvas.addEventListener("click", (ev) => {
     device.focus({ preventScroll: true });
     screen.click((ev.offsetY / canvas.clientHeight) * SCR.h);
