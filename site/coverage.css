@@ -1,0 +1,121 @@
+/* Coverage page. Uses the colours and fonts of style.css. */
+
+:root {
+  /* One fixed colour for each test set. "all" uses the text colour. */
+  --s-unit: #3987e5;
+  --s-ui-modules: #d95926;
+  --s-integration: #199e70;
+  --s-fuzz: #c98500;
+  --s-fuzz-nightly: #d55181;
+  --s-all: var(--text);
+  --bar: #3987e5;
+  --track: var(--panel-2);
+}
+
+/* Night mode has red only. A dash pattern and the labels identify a line. */
+:root[data-mode="night"] {
+  --s-unit: var(--red-2);
+  --s-ui-modules: var(--red-2);
+  --s-integration: var(--red-2);
+  --s-fuzz: var(--red-2);
+  --s-fuzz-nightly: var(--red-2);
+  --bar: var(--muted);
+}
+:root[data-mode="night"] .line.s-ui-modules { stroke-dasharray: 8 4; }
+:root[data-mode="night"] .line.s-integration { stroke-dasharray: 2 4; }
+:root[data-mode="night"] .line.s-fuzz { stroke-dasharray: 8 4 2 4; }
+:root[data-mode="night"] .line.s-fuzz-nightly { stroke-dasharray: 14 5; }
+
+main { min-height: 60vh; }
+
+.cov-top { padding-top: 14px; padding-bottom: 14px; }
+.cov-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 8px; }
+.cov-head h2 { margin: 0; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.cov-head span { font-size: 0.84rem; }
+.cov-head a { font-family: var(--mono); font-size: 0.8rem; }
+.cov-branch { margin-left: auto; font-size: 0.84rem; color: var(--muted); }
+
+select, input[type="search"] {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line-2); border-radius: 4px;
+  padding: 3px 6px; font: 0.84rem var(--sans);
+}
+
+/* Newest figures: one tile for each test set. */
+.tiles { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.tile.total { border-color: var(--line-2); }
+.tile h3 { margin: 0 0 4px; font-size: 0.8rem; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.tile .fig { display: grid; grid-template-columns: 1.6rem 3.3rem minmax(0, 1fr) 2.4rem; align-items: center; gap: 6px; font-size: 0.78rem; }
+.tile .fig + .fig { margin-top: 2px; }
+.tile .what { color: var(--faint); }
+.tile .val { font-family: var(--mono); font-size: 0.88rem; text-align: right; }
+.tile .delta { font-family: var(--mono); font-size: 0.72rem; color: var(--faint); text-align: right; white-space: nowrap; }
+.tile .counts { margin-top: 4px; font-family: var(--mono); font-size: 0.7rem; color: var(--faint); }
+
+.key { display: inline-block; width: 14px; height: 0; border-top: 3px solid var(--muted); border-radius: 2px; flex: none; }
+.key.s-unit { border-color: var(--s-unit); }
+.key.s-ui-modules { border-color: var(--s-ui-modules); }
+.key.s-integration { border-color: var(--s-integration); }
+.key.s-fuzz { border-color: var(--s-fuzz); }
+.key.s-fuzz-nightly { border-color: var(--s-fuzz-nightly); }
+.key.s-all { border-color: var(--s-all); }
+
+.track { display: block; width: 100%; height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; min-width: 0; }
+.track rect { fill: var(--bar); }
+
+/* Trend */
+.cov-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; font-size: 0.8rem; color: var(--muted); }
+.cov-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cov-charts { display: grid; gap: 16px; }
+@media (min-width: 900px) { .cov-charts { grid-template-columns: 1fr 1fr; } }
+.cov-chart { margin: 0; min-width: 0; }
+.cov-chart figcaption { font-size: 0.86rem; font-weight: 700; margin-bottom: 4px; }
+.plot { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.plot svg { display: block; width: 100%; }
+.plot .grid { stroke: var(--line); stroke-width: 1; }
+.plot .axis { stroke: var(--line-2); stroke-width: 1; }
+.plot text { fill: var(--muted); font: 11px var(--mono); }
+.plot text.end { fill: var(--text); font: 11px var(--sans); }
+.plot .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot .line.s-all { stroke-width: 2.5; }
+.plot .dot { stroke: var(--panel); stroke-width: 2; }
+.plot .s-unit { stroke: var(--s-unit); } .plot .dot.s-unit { fill: var(--s-unit); stroke: var(--panel); }
+.plot .s-ui-modules { stroke: var(--s-ui-modules); } .plot .dot.s-ui-modules { fill: var(--s-ui-modules); stroke: var(--panel); }
+.plot .s-integration { stroke: var(--s-integration); } .plot .dot.s-integration { fill: var(--s-integration); stroke: var(--panel); }
+.plot .s-fuzz { stroke: var(--s-fuzz); } .plot .dot.s-fuzz { fill: var(--s-fuzz); stroke: var(--panel); }
+.plot .s-fuzz-nightly { stroke: var(--s-fuzz-nightly); } .plot .dot.s-fuzz-nightly { fill: var(--s-fuzz-nightly); stroke: var(--panel); }
+.plot .s-all { stroke: var(--s-all); } .plot .dot.s-all { fill: var(--s-all); stroke: var(--panel); }
+.plot .cross { stroke: var(--faint); stroke-width: 1; }
+
+.cov-tip {
+  position: fixed; z-index: 20; pointer-events: none; max-width: 300px;
+  background: #000; border: 1px solid var(--line-2); border-radius: 4px; padding: 6px 8px;
+  font-size: 0.78rem; color: var(--text);
+}
+.cov-tip .t-head { font-family: var(--mono); color: var(--muted); margin-bottom: 4px; }
+.cov-tip .t-row { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; align-items: center; }
+.cov-tip .t-row b { font-family: var(--mono); font-weight: 400; }
+
+/* Tables */
+.cov-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 8px; font-size: 0.84rem; color: var(--muted); }
+.cov-scroll { overflow-x: auto; }
+.cov-table { border-collapse: collapse; width: 100%; font-size: 0.84rem; }
+.cov-table th {
+  text-align: right; padding: 4px 8px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--faint); border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.cov-table th[data-sort] { cursor: pointer; }
+.cov-table th[data-sort]:hover, .cov-table th[aria-sort] { color: var(--text); }
+.cov-table th:first-child, .cov-table td:first-child { text-align: left; }
+.cov-table td { padding: 3px 8px; border-bottom: 1px solid var(--line); text-align: right; font-family: var(--mono); font-size: 0.8rem; white-space: nowrap; }
+.cov-table tr:hover td { background: var(--panel); }
+.cov-table td.name { max-width: 380px; overflow: hidden; text-overflow: ellipsis; }
+.cov-table td.name a { color: var(--text); text-decoration: none; }
+.cov-table td.name a:hover { color: var(--red); }
+.cov-table td.barcell { width: 110px; }
+.cov-table td.zero { color: var(--faint); }
+.cov-table td.txt { font-family: var(--sans); color: var(--muted); }
+
+.cov-words { max-width: 80ch; margin: 0; }
+.cov-words dt { font-weight: 700; margin-top: 10px; }
+.cov-words dd { margin: 0; color: var(--muted); }

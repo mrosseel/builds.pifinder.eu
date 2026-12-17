@@ -65,6 +65,26 @@ A page load uses 2 requests. Each opened change list uses 1. The page keeps API
 answers for 10 minutes in `sessionStorage`. If GitHub refuses, the page still
 shows the manifest data and tells the reader why the notes are missing.
 
+## Test coverage page
+
+`coverage.html` shows which lines of the PiFinder software the tests run. It
+has the newest figures, a trend chart for each commit, a table of the source
+files and a list of the runs. A click on a file name opens the file line by
+line: green ran, red did not run.
+
+The data comes from two workflows of mrosseel/PiFinder, `coverage` and
+`ui-fuzz-nightly`. Each run keeps its figures as an artifact. The download of
+an artifact needs a GitHub login, so the server cannot get the data itself.
+Run this on a machine with a `gh` login:
+
+```bash
+./deploy-coverage.sh
+```
+
+It runs `collect-coverage.py`, which writes `site/data/coverage.json` and the
+line by line report in `site/data/coverage-html/`. Then it copies both to
+`data/` on the server. The report holds only the newest commit.
+
 ## Deploy
 
 ```bash

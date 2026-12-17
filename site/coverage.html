@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PiFinder test coverage</title>
+<meta name="description" content="The lines of the PiFinder software that each set of tests runs, for each commit.">
+<meta name="theme-color" content="#0b0707">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="coverage.css">
+<script src="coverage.js" defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-inner">
+    <h1>PiFinder test coverage</h1>
+    <div class="top-links">
+      <a href="./">Builds</a>
+      <a href="https://github.com/mrosseel/PiFinder/actions/workflows/coverage.yml">Coverage runs</a>
+      <a href="https://github.com/mrosseel/PiFinder/actions/workflows/ui-fuzz-nightly.yml">Fuzz runs</a>
+      <button class="night" id="night" type="button" aria-pressed="false" title="Red light only">Night</button>
+    </div>
+  </div>
+</header>
+
+<section class="wrap cov-top" aria-label="Newest figures">
+  <div class="cov-head">
+    <h2>Newest commit</h2>
+    <span id="newest-meta" class="muted">Loading…</span>
+    <label class="cov-branch">Branch <select id="branch" autocomplete="off"></select></label>
+  </div>
+  <div id="newest"></div>
+</section>
+
+<nav class="tabs-bar" aria-label="Views">
+  <div class="wrap tabs" role="tablist">
+    <a role="tab" href="#trend" data-tab="trend">Trend <span class="count" data-count="trend"></span></a>
+    <a role="tab" href="#files" data-tab="files">Files <span class="count" data-count="files"></span></a>
+    <a role="tab" href="#runs" data-tab="runs">Runs <span class="count" data-count="runs"></span></a>
+    <a role="tab" href="#words" data-tab="words">Words</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <p id="status" class="status" role="status">Loading the coverage data…</p>
+
+  <section class="panel" role="tabpanel" data-panel="trend" hidden>
+    <p class="explain">The percentage of lines that each test set ran, for each commit. Oldest commit on the left.</p>
+    <div id="legend" class="cov-legend"></div>
+    <div class="cov-charts">
+      <figure class="cov-chart"><figcaption>All of <code>PiFinder</code></figcaption><div class="plot" data-chart="percent"></div></figure>
+      <figure class="cov-chart"><figcaption>Only <code>PiFinder/ui</code></figcaption><div class="plot" data-chart="ui_percent"></div></figure>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" data-panel="files" hidden>
+    <p class="explain">
+      The source files at the newest commit that has file figures. <span id="files-meta"></span>
+      Click a column name to sort. Click a file name to see each line: green ran, red did not run.
+    </p>
+    <div class="cov-controls">
+      <label>Rows <select id="files-rows" autocomplete="off"><option value="file">files</option><option value="folder">folders</option></select></label>
+      <label>Folder <select id="files-folder" autocomplete="off"></select></label>
+      <label>Find <input id="files-find" type="search" autocomplete="off" placeholder="part of a name"></label>
+      <span id="files-count" class="muted"></span>
+    </div>
+    <div class="cov-scroll"><table class="cov-table" id="files-table"></table></div>
+  </section>
+
+  <section class="panel" role="tabpanel" data-panel="runs" hidden>
+    <p class="explain">One row for each commit that has a record. Newest first.</p>
+    <div class="cov-scroll"><table class="cov-table" id="runs-table"></table></div>
+  </section>
+
+  <section class="panel" role="tabpanel" data-panel="words" hidden>
+    <dl class="cov-words">
+      <dt>Line coverage</dt>
+      <dd>The percentage of the code lines that ran during a test. A line that did not run was not tested. A line that ran can still have a fault.</dd>
+      <dt>Test set</dt>
+      <dd>A group of tests that runs together. This page has six test sets.</dd>
+      <dt>unit</dt>
+      <dd>The unit tests. Each test examines one small part of the code.</dd>
+      <dt>ui-modules</dt>
+      <dd>The tests in <code>tests/test_ui_modules.py</code>. They draw each screen in each of its states.</dd>
+      <dt>integration</dt>
+      <dd>The other integration tests. They examine parts of the code that work together. The web tests are not included.</dd>
+      <dt>fuzz</dt>
+      <dd>The UI fuzzer. It presses 3,000 random series of keys. It uses the same random seed each time, so two commits can be compared.</dd>
+      <dt>all</dt>
+      <dd>The four test sets above together. A line counts when one or more of them ran it.</dd>
+      <dt>fuzz-nightly</dt>
+      <dd>The long fuzzer run of each night. It uses a new random seed each night, so its figure changes a little for the same code.</dd>
+      <dt>Not run</dt>
+      <dd>The number of lines in a file that no test set ran.</dd>
+    </dl>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  Data: the coverage records of the <code>coverage</code> and <code>ui-fuzz-nightly</code> workflows of
+  <a href="https://github.com/mrosseel/PiFinder">mrosseel/PiFinder</a>, made with coverage.py.
+  The line by line report is the <code>coverage-html</code> artifact of each run.
+</footer>
+
+<div id="tip" class="cov-tip" hidden></div>
+</body>
+</html>
