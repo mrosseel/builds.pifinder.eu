@@ -20,8 +20,8 @@ if ! ssh "$SERVER" "test -d '${REMOTE_WEB}'"; then
 fi
 
 echo "==> Deploying to ${SERVER}:${REMOTE_WEB}/"
-# data/ holds prs.json, which a timer on the server writes. --delete leaves
-# an excluded path alone.
-rsync -avz --delete --exclude /data/ "$LOCAL_SITE/" "${SERVER}:${REMOTE_WEB}/"
+# data/ holds prs.json and docs/ holds the PR docs previews. A timer on the
+# server writes both. --delete leaves an excluded path alone.
+rsync -avz --delete --exclude /data/ --exclude /docs/ "$LOCAL_SITE/" "${SERVER}:${REMOTE_WEB}/"
 
 echo "==> Done: https://builds.pifinder.eu"

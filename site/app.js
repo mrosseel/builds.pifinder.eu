@@ -611,11 +611,30 @@ function buildState(k, pr, builds) {
   return `<a class="pill ${PILL_CLASS[st]}" href="${esc(href)}" title="${esc(stateTitle(st, pr))}">${STATE_TEXT[st]}</a>`;
 }
 
+// The docs preview of a testable brickbots PR. The server builds the Sphinx
+// docs of the head commit (pr.docs in data/prs.json). A failed build keeps the
+// docs of an older commit.
+function docsPill(pr) {
+  const d = pr.docs;
+  if (!d) return "";
+  const short = (sha) => sha.slice(0, 7);
+  const failed = d.failed_sha === pr.head_sha
+    ? `<span class="pill failed" title="${esc(`The docs build of ${short(d.failed_sha)} failed: ${d.error || ""}`)}">docs failed</span>`
+    : "";
+  if (!d.url) return failed;
+  const title = d.sha === pr.head_sha
+    ? `The docs of the newest commit (${short(d.sha)}), built ${shortDate(d.at)}.`
+    : `The docs of an older commit (${short(d.sha)}). The newest commit has no docs yet.`;
+  const cls = d.sha === pr.head_sha ? "open" : "old";
+  return [failed, `<a class="pill ${cls}" href="${esc(d.url)}" title="${esc(title)}">docs</a>`].filter(Boolean).join(" ");
+}
+
 function prRow(k, pr, depth, via, also, builds) {
   const pills = [
     pr.draft ? `<span class="pill draft">draft</span>` : "",
     pr.labels.includes("testable") ? `<span class="pill">testable</span>` : "",
     buildState(k, pr, builds),
+    docsPill(pr),
   ].join(" ");
   const counts = pr.ahead == null ? ""
     : `<span title="Commits that the base branch does not have">+${pr.ahead}</span>`
