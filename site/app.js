@@ -798,13 +798,14 @@ function stackGraph(stacks, open, parents, children, builds, byUpdate) {
     const pr = open[k];
     const st = nodeState(pr, builds);
     const right = [STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · ");
-    return `<g class="node st-${st}" data-k="${esc(k)}" transform="translate(${p.x} ${p.y})" tabindex="0">
+    // A node is a link to the PR on GitHub. The click also shows the PR under the graph.
+    return `<a class="node st-${st}" data-k="${esc(k)}" href="${esc(prHref(k))}" target="_blank" rel="noopener" transform="translate(${p.x} ${p.y})">
       <title>${esc(prShort(k))} ${esc(pr.title)}</title>
       <rect width="${G.nodeW}" height="${G.nodeH}" rx="4"/>
       <text class="nk" x="8" y="14">${esc(prShort(k))}</text>
       <text class="ns" x="${G.nodeW - 8}" y="14" text-anchor="end">${esc(right)}</text>
       <text class="nt" x="8" y="29">${esc(cut(pr.title, 34))}</text>
-    </g>`;
+    </a>`;
   });
   const branchNodes = branches.map((b) => `<g class="branch" transform="translate(0 ${b.y})">
       <rect width="${G.branchW}" height="${G.nodeH}" rx="4"/>
@@ -929,13 +930,6 @@ function renderPrs(data, channels) {
   list.onclick = (ev) => {
     const hit = ev.target.closest("[data-k]");
     if (hit && open[hit.dataset.k]) show(hit.dataset.k);
-  };
-  list.onkeydown = (ev) => {
-    const hit = ev.target.closest(".node[data-k]");
-    if (hit && (ev.key === "Enter" || ev.key === " ")) {
-      ev.preventDefault();
-      show(hit.dataset.k);
-    }
   };
 }
 
