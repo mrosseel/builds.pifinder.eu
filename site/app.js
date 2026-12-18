@@ -1085,6 +1085,12 @@ function markBuildRows(data, channels) {
     const pr = data.prs[`${MANIFEST_REPO}#${n}`];
     const row = document.getElementById(anchor(e));
     if (!pr || pr.state !== "open" || !row) continue;
+    // The docs of the PR, in the right column of the row and in its details.
+    const docs = docsPill(pr);
+    if (docs) {
+      row.querySelector(".c-img")?.replaceChildren(el(`<span class="row-docs">${docs}</span>`));
+      row.querySelector("dl.meta")?.append(el(`<dt>Docs</dt>`), el(`<dd>${docs}</dd>`));
+    }
     const st = nodeState(pr, builds);
     if (st === "built") continue;
     row.querySelector(".pill-ci")?.remove();
