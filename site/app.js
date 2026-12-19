@@ -596,7 +596,7 @@ function edgeText(e) {
 }
 
 function edgeKindText(e) {
-  if (e.kind === "base") return `targets the branch of ${prShort(e.to)}`;
+  if (e.kind === "base") return `merges into the branch of ${prShort(e.to)}`;
   if (e.kind === "contains") {
     return e.behind
       ? `holds the commits of ${prShort(e.to)} (${e.behind} behind)`
@@ -870,6 +870,21 @@ function namedPrs(pr) {
   return out;
 }
 
+// The legend of the graph. Each sample is a small copy of a graph part.
+function graphLegend() {
+  const line = (kind, text) => `<span class="lg-item"><svg class="graph" width="26" height="10">
+    <path class="edge ${kind}" d="M0 5 H26"/></svg>${text}</span>`;
+  const card = (st, text) => `<span class="lg-item"><svg class="graph" width="26" height="16">
+    <g class="node st-${st}"><rect x="1.5" y="1.5" width="23" height="13" rx="3"/></g></svg>${text}</span>`;
+  const twin = `<span class="lg-item"><svg class="graph" width="26" height="22">
+    <g class="node twin"><rect x="4" y="10" width="18" height="10.5" rx="3"/></g>
+    <g class="node"><rect x="1.5" y="1.5" width="23" height="13" rx="3"/></g></svg>a mrosseel PR for the same work</span>`;
+  return `<div class="legend">
+    <p><b>Line to a PR</b>${line("base", "merges into the branch on the left")}${line("contains", "has the commits of the PR on the left")}${line("text", "names the PR on the left in its text")}</p>
+    <p><b>Card</b>${card("built", "build is current")}${card("building", "building")}${card("failed", "build failed")}${card("canclose", "can close")}${card("draft", "draft")}${card("stale", `no update in ${STALE_DAYS} days`)}${twin}</p>
+  </div>`;
+}
+
 function prChip(k, pr, builds, twins = []) {
   const st = nodeState(pr, builds);
   return `<button type="button" class="chip st-${st}" data-k="${esc(k)}" title="${esc(prShort(k))} ${esc(pr.title)}">
@@ -976,22 +991,12 @@ function renderPrs(data, channels) {
 
   list.replaceChildren(el(`<div>
     <h3 class="group-h">Stacks <span>${stacks.length} stacks, ${nodes.length - single.length} PRs</span></h3>
-    <p class="legend">
-      <span class="lg base"></span>targets the branch
-      <span class="lg contains"></span>holds the commits
-      <span class="lg text"></span>named in the text
-      <span class="lb st-built"></span>build is current
-      <span class="lb st-building"></span>building
-      <span class="lb st-failed"></span>build failed
-      <span class="lb st-canclose"></span>can close
-      <span class="lb st-draft"></span>draft
-      <span class="lb st-stale"></span>no update in ${STALE_DAYS} days
-    </p>
+    ${graphLegend()}
     ${stackGraph(stacks, open, parents, children, builds, leavesFirst, twins)}
     <div class="pr-detail" hidden></div>
     ${canClose.length ? `<h3 class="group-h">Can close <span>${canClose.length} PRs whose work is already on a main branch</span></h3>
       <div class="chips">${canClose.map((k) => prChip(k, open[k], builds, twins[k])).join("")}</div>` : ""}
-    <h3 class="group-h">Other open PRs <span>${loose.length} PRs that no other PR needs, by target branch</span></h3>
+    <h3 class="group-h">Other open PRs <span>${loose.length} PRs that no other PR depends on, by target branch</span></h3>
     ${looseHtml}
     ${closed.length ? `<h3 class="group-h">Builds of closed PRs <span>${closed.length} still in the update list</span></h3>
       <div class="chips">${closed.map(({ e, pr }) => `<a class="chip st-${pr.state}" href="#${esc(anchor(e))}" title="${esc(pr.title)}">
@@ -1010,7 +1015,7 @@ function renderPrs(data, channels) {
     detail.innerHTML = prRow(k, open[k], 0, via, also, builds)
       + (twins[k] || []).map((t) => `<p class="sub-list">${sameBranch[t] ? "Same branch" : "Each text names the other"}: ${prLink(t)} ${esc(open[t].title)}
         · into <code>${esc(repoOwner(open[t].repo))}:${esc(open[t].base)}</code></p>`).join("")
-      + (kids.length ? `<p class="sub-list">Needed by: ${kids.map(prLink).join(", ")}</p>` : "");
+      + (kids.length ? `<p class="sub-list">Dependent PRs: ${kids.map(prLink).join(", ")}</p>` : "");
     // Under the chips of the PR, or under the graph.
     const chip = list.querySelector(`.chip[data-k="${CSS.escape(k)}"]`);
     (chip ? chip.parentElement : list.querySelector(".graph-wrap")).after(detail);

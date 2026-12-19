@@ -307,17 +307,12 @@ main { min-height: calc(100vh - 42px); }
 .group-h { margin: 18px 0 6px; font-size: 0.86rem; }
 .group-h:first-child { margin-top: 0; }
 .group-h span { font-weight: 400; color: var(--faint); }
-.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; font-size: 0.76rem; color: var(--muted); }
-.legend .lg { display: inline-block; width: 22px; border-top: 2px solid var(--muted); margin-left: 8px; }
-.legend .lg.contains { border-top-style: dashed; }
-.legend .lg.text { border-top-style: dotted; }
-.legend .lb { display: inline-block; width: 12px; height: 10px; border: 1.5px solid var(--line-2); border-radius: 2px; margin-left: 8px; }
-.legend .lb.st-built { border-color: var(--green); }
-.legend .lb.st-failed { border-color: var(--red); }
-.legend .lb.st-canclose { border-color: var(--violet); }
-.legend .lb.st-building { border-style: dashed; border-color: var(--green); }
-.legend .lb.st-draft { border-style: dashed; border-color: var(--muted); }
-.legend .lb.st-stale { opacity: 0.45; }
+.legend { margin: 0 0 10px; font-size: 0.76rem; color: var(--muted); }
+.legend p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 0 4px; }
+.legend b { min-width: 6.5rem; font-weight: 600; color: var(--text); }
+.legend .lg-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { display: inline-block; flex: none; }
+.legend .node { pointer-events: none; }
 
 /* The graph can use the empty space right of the page column. */
 .graph-wrap { overflow-x: auto; padding-bottom: 4px; margin-right: min(0px, calc(50% - 50vw + 16px)); }
