@@ -589,7 +589,13 @@ function prLink(k) {
   return `<a class="pr-key" href="${esc(prHref(k))}">${esc(prShort(k))}</a>`;
 }
 
+// An edge of a twin names the twin.
 function edgeText(e) {
+  const text = edgeKindText(e);
+  return e.by ? `${text} (from ${prShort(e.by)})` : text;
+}
+
+function edgeKindText(e) {
   if (e.kind === "base") return `targets the branch of ${prShort(e.to)}`;
   if (e.kind === "contains") {
     return e.behind
@@ -748,12 +754,13 @@ function stateTitle(st, pr) {
   return `The newest commit has no build after ${BUILD_GRACE_HOURS} hour.${older}`;
 }
 
-// The stacks as a graph: one column for each level, the base branch on the
-// left. A PR is on the same line as its first child. An edge from a second
-// parent is a thin line.
-const G = { branchW: 104, nodeW: 232, gap: 30, nodeH: 36, rowH: 44, groupGap: 14 };
+// The stacks as a tree: one column for each level, the base branch on the
+// left. A PR is on the same line as its first child. One vertical line joins
+// a PR to all its children. An edge from a second parent is a thin curve.
+// A twin card sits under the card of its brickbots PR and shows one line.
+const G = { branchW: 100, nodeW: 212, gap: 36, nodeH: 36, rowH: 44, groupGap: 16, twinH: 17, r: 6, monoW: 6.3 };
 
-function stackGraph(stacks, open, parents, children, builds, byUpdate) {
+function stackGraph(stacks, open, parents, children, builds, order, twins) {
   const pos = {};
   const groups = new Map();
   for (const k of stacks) {
@@ -762,50 +769,84 @@ function stackGraph(stacks, open, parents, children, builds, byUpdate) {
     groups.get(target).push(k);
   }
   const colX = (depth) => G.branchW + G.gap + depth * (G.nodeW + G.gap);
+  const height = (k) => G.nodeH + (twins[k] || []).length * G.twinH;
+  const kidsOf = {};
   let y = 0;
   let maxDepth = 0;
   const place = (k, depth) => {
+    const top = y;
     pos[k] = { x: colX(depth), y };
     maxDepth = Math.max(maxDepth, depth);
-    const kids = (children[k] || []).filter((c) => !pos[c]).sort(byUpdate);
+    const kids = (children[k] || []).filter((c) => !pos[c]).sort(order);
+    kidsOf[k] = kids;
     if (!kids.length) y += G.rowH;
     kids.forEach((c) => place(c, depth + 1));
+    // The twin cards make the node taller.
+    y = Math.max(y, top + height(k) + G.rowH - G.nodeH);
   };
   const branches = [];
-  for (const [target, roots] of groups) {
-    branches.push({ target, y, roots });
-    roots.forEach((k) => place(k, 0));
+  for (const [target, roots] of groups.entries()) {
+    branches.push({ target, y, roots: [...roots].sort(order) });
+    branches.at(-1).roots.forEach((k) => place(k, 0));
     y += G.groupGap;
   }
 
   const mid = (p) => p.y + G.nodeH / 2;
-  const curve = (x1, y1, x2, y2, cls, tip) => `<path class="edge ${cls}" d="M${x1} ${y1} C${x1 + G.gap / 2} ${y1}, ${x2 - G.gap / 2} ${y2}, ${x2} ${y2}">${tip ? `<title>${esc(tip)}</title>` : ""}</path>`;
-
   const lines = [];
-  for (const b of branches) {
-    for (const k of b.roots) lines.push(curve(G.branchW, b.y + G.nodeH / 2, pos[k].x, mid(pos[k]), "base"));
+  // A vertical line in the middle of the gap, and a short line to each child.
+  // The short line has the style of the edge kind.
+  const tree = (x1, y1, kids, edgeOf) => {
+    if (!kids.length) return;
+    const tx = x1 + G.gap / 2;
+    const last = Math.max(...kids.map((c) => mid(pos[c])));
+    lines.push(`<path class="edge trunk" d="M${x1} ${y1} H${tx}${last > y1 ? ` V${last - G.r}` : ""}"/>`);
+    for (const c of kids) {
+      const cy = mid(pos[c]);
+      const d = cy > y1
+        ? `M${tx} ${cy - G.r} Q${tx} ${cy} ${tx + G.r} ${cy} H${pos[c].x}`
+        : `M${tx} ${cy} H${pos[c].x}`;
+      const e = edgeOf(c);
+      lines.push(`<path class="edge ${e ? e.kind : "base"}" d="${d}">${e ? `<title>${esc(`${prShort(c)} ${edgeText(e)}`)}</title>` : ""}</path>`);
+    }
+  };
+  for (const b of branches) tree(G.branchW, b.y + G.nodeH / 2, b.roots, () => null);
+  for (const [k, kids] of Object.entries(kidsOf)) {
+    tree(pos[k].x + G.nodeW, mid(pos[k]), kids, (c) => parents[c][0]);
   }
   for (const [k, es] of Object.entries(parents)) {
     if (!pos[k]) continue;
-    es.forEach((e, i) => {
+    for (const e of es.slice(1)) {
       const p = pos[e.to];
-      if (!p) return;
-      lines.push(curve(p.x + G.nodeW, mid(p), pos[k].x, mid(pos[k]), `${e.kind}${i ? " second" : ""}`, `${prShort(k)} ${edgeText(e)}`));
-    });
+      if (!p) continue;
+      const [x1, y1, x2, y2] = [p.x + G.nodeW, mid(p), pos[k].x, mid(pos[k])];
+      lines.push(`<path class="edge ${e.kind} second" d="M${x1} ${y1} C${x1 + G.gap} ${y1}, ${x2 - G.gap} ${y2}, ${x2} ${y2}"><title>${esc(`${prShort(k)} ${edgeText(e)}`)}</title></path>`);
+    }
   }
 
+  const rightText = (pr, st) => [STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · ");
+  // A node is a link to the PR on GitHub. The click also shows the PR under the graph.
+  const link = (k, cls, inner) => `<a class="node ${cls}" data-k="${esc(k)}" href="${esc(prHref(k))}" target="_blank" rel="noopener">
+      <title>${esc(prShort(k))} ${esc(open[k].title)}</title>${inner}</a>`;
   const nodes = Object.entries(pos).map(([k, p]) => {
     const pr = open[k];
     const st = nodeState(pr, builds);
-    const right = [STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · ");
-    // A node is a link to the PR on GitHub. The click also shows the PR under the graph.
-    return `<a class="node st-${st}" data-k="${esc(k)}" href="${esc(prHref(k))}" target="_blank" rel="noopener" transform="translate(${p.x} ${p.y})">
-      <title>${esc(prShort(k))} ${esc(pr.title)}</title>
+    // Each twin card starts under the card above it, so only its last line shows.
+    const twinCards = (twins[k] || []).map((t, i) => {
+      const tst = nodeState(open[t], builds);
+      const h = G.twinH + G.r;
+      const right = rightText(open[t], tst);
+      // The base branch gets the room that the key and the right text leave.
+      const room = Math.floor((G.nodeW - 26) / G.monoW) - prShort(t).length - right.length - 7;
+      return `<g transform="translate(0 ${G.nodeH - G.r + i * G.twinH})">${link(t, `twin st-${tst}`, `
+        <rect x="5" width="${G.nodeW - 10}" height="${h}" rx="4"/>
+        <text class="nk" x="13" y="${h - 5}">${esc(prShort(t))} <tspan class="ns">into ${esc(cut(open[t].base, Math.max(room, 4)))}</tspan></text>
+        <text class="ns" x="${G.nodeW - 13}" y="${h - 5}" text-anchor="end">${esc(right)}</text>`)}</g>`;
+    }).reverse();
+    return `<g transform="translate(${p.x} ${p.y})">${twinCards.join("")}${link(k, `st-${st}`, `
       <rect width="${G.nodeW}" height="${G.nodeH}" rx="4"/>
       <text class="nk" x="8" y="14">${esc(prShort(k))}</text>
-      <text class="ns" x="${G.nodeW - 8}" y="14" text-anchor="end">${esc(right)}</text>
-      <text class="nt" x="8" y="29">${esc(cut(pr.title, 34))}</text>
-    </a>`;
+      <text class="ns" x="${G.nodeW - 8}" y="14" text-anchor="end">${esc(rightText(pr, st))}</text>
+      <text class="nt" x="8" y="29">${esc(cut(pr.title, 31))}</text>`)}</g>`;
   });
   const branchNodes = branches.map((b) => `<g class="branch" transform="translate(0 ${b.y})">
       <rect width="${G.branchW}" height="${G.nodeH}" rx="4"/>
@@ -819,13 +860,24 @@ function stackGraph(stacks, open, parents, children, builds, byUpdate) {
   </svg></div>`;
 }
 
-function prChip(k, pr, builds) {
+// The PRs that the text of a PR names with their repo: "brickbots#12",
+// "mrosseel/PiFinder#12" or a pull request URL. A bare "#12" does not count,
+// because it can mean either repo.
+function namedPrs(pr) {
+  const re = /github\.com\/(\w+)\/PiFinder\/pull\/(\d+)|\b(brickbots|mrosseel)(?:\/PiFinder)?#(\d+)/gi;
+  const out = new Set();
+  for (const m of (pr.body || "").matchAll(re)) out.add(`${(m[1] || m[3]).toLowerCase()}/PiFinder#${m[2] || m[4]}`);
+  return out;
+}
+
+function prChip(k, pr, builds, twins = []) {
   const st = nodeState(pr, builds);
   return `<button type="button" class="chip st-${st}" data-k="${esc(k)}" title="${esc(prShort(k))} ${esc(pr.title)}">
     <span class="ck">${esc(prShort(k))}</span>
     <span class="ct">${esc(cut(pr.title, 46))}</span>
     <span class="ca">${esc([STATE_TEXT[st], shortAge(pr.updated_at)].filter(Boolean).join(" · "))}</span>
     ${pr.behind > 50 ? `<span class="cb" title="Its base branch has ${pr.behind} newer commits">−${pr.behind}</span>` : ""}
+    ${twins.map((t) => `<span class="ca" title="The same branch">+ ${esc(prShort(t))}</span>`).join("")}
   </button>`;
 }
 
@@ -843,23 +895,57 @@ function renderPrs(data, channels) {
     for (const e of channels[c]) if (e.kind === "pr" && !builds.has(e.number)) builds.set(e.number, e);
   }
 
+  // A fork PR is the twin of a brickbots PR when both come from the same
+  // branch, or when the text of each PR names the other. A twin shows as one
+  // line under the brickbots PR, and its edges go to that PR.
+  const twinOf = {};
+  const twins = {};
+  const sameBranch = {};
+  const headKey = (pr) => pr.head_ref && `${pr.head_repo}:${pr.head_ref}`;
+  const byHead = new Map(Object.entries(open)
+    .filter(([, pr]) => pr.repo === MANIFEST_REPO && headKey(pr)).map(([k, pr]) => [headKey(pr), k]));
+  const named = Object.fromEntries(Object.entries(open).map(([k, pr]) => [k, namedPrs(pr)]));
+  const forks = Object.keys(open).filter((k) => open[k].repo !== MANIFEST_REPO);
+  for (const k of forks) {
+    const p = byHead.get(headKey(open[k]));
+    if (!p) continue;
+    twinOf[k] = p;
+    sameBranch[k] = true;
+  }
+  for (const k of forks) {
+    if (twinOf[k]) continue;
+    const p = [...named[k]].find((n) => open[n]?.repo === MANIFEST_REPO && named[n].has(k));
+    if (p) twinOf[k] = p;
+  }
+  for (const [k, p] of Object.entries(twinOf)) (twins[p] ||= []).push(k);
+  const lead = (k) => twinOf[k] || k;
+  const nodes = Object.keys(open).filter((k) => !twinOf[k]);
+
   const parents = {};
   const children = {};
   for (const e of data.edges) {
     if (!open[e.from] || !open[e.to]) continue;
-    (parents[e.from] ||= []).push(e);
+    const from = lead(e.from);
+    const to = lead(e.to);
+    if (from === to) continue;
+    (parents[from] ||= []).push({ ...e, from, to, by: from === e.from ? undefined : e.from });
   }
   // A PR with more than one parent shows after the first: base, then contains
   // (up-to-date before behind), then text.
   for (const [k, es] of Object.entries(parents)) {
     es.sort((a, b) => (EDGE_ORDER[a.kind] - EDGE_ORDER[b.kind]) || ((a.behind || 0) - (b.behind || 0)));
+    // A twin can bring a second edge to the same parent. Keep the first.
+    parents[k] = es.filter((e, i) => es.findIndex((x) => x.to === e.to) === i);
     (children[es[0].to] ||= []).push(k);
   }
   const byUpdate = (a, b) => Date.parse(open[b].updated_at) - Date.parse(open[a].updated_at);
-  const roots = Object.keys(open).filter((k) => !parents[k]);
+  // In the graph a PR with no children comes before a PR with children, so
+  // the line from the parent stays short.
+  const leavesFirst = (a, b) => (Number(!!children[a]) - Number(!!children[b])) || byUpdate(a, b);
+  const roots = nodes.filter((k) => !parents[k]);
   const stacks = roots.filter((k) => children[k]).sort(byUpdate);
   const single = roots.filter((k) => !children[k]).sort(byUpdate);
-  const canClose = Object.keys(open).filter((k) => open[k].merged_in?.length).sort(byUpdate);
+  const canClose = nodes.filter((k) => open[k].merged_in?.length).sort(byUpdate);
   const loose = single.filter((k) => !open[k].merged_in?.length);
   // The loose PRs by target branch, the biggest group first.
   const targets = new Map();
@@ -873,9 +959,9 @@ function renderPrs(data, channels) {
     const recent = ks.filter((k) => !isStale(open[k]));
     const stale = ks.filter((k) => isStale(open[k]));
     return `<div class="target"><h4 class="target-h">into <code>${esc(t)}</code> <span>${ks.length}</span></h4>
-      <div class="chips">${recent.map((k) => prChip(k, open[k], builds)).join("")}</div>
+      <div class="chips">${recent.map((k) => prChip(k, open[k], builds, twins[k])).join("")}</div>
       ${stale.length ? `<details class="older"><summary>${stale.length} PRs with no update in ${STALE_DAYS} days</summary>
-        <div class="chips">${stale.map((k) => prChip(k, open[k], builds)).join("")}</div></details>` : ""}</div>`;
+        <div class="chips">${stale.map((k) => prChip(k, open[k], builds, twins[k])).join("")}</div></details>` : ""}</div>`;
   }).join("");
 
   // Builds in the update list whose PR is closed or merged.
@@ -889,7 +975,7 @@ function renderPrs(data, channels) {
   }
 
   list.replaceChildren(el(`<div>
-    <h3 class="group-h">Stacks <span>${stacks.length} stacks, ${Object.keys(open).length - single.length} PRs</span></h3>
+    <h3 class="group-h">Stacks <span>${stacks.length} stacks, ${nodes.length - single.length} PRs</span></h3>
     <p class="legend">
       <span class="lg base"></span>targets the branch
       <span class="lg contains"></span>holds the commits
@@ -901,10 +987,10 @@ function renderPrs(data, channels) {
       <span class="lb st-draft"></span>draft
       <span class="lb st-stale"></span>no update in ${STALE_DAYS} days
     </p>
-    ${stackGraph(stacks, open, parents, children, builds, byUpdate)}
+    ${stackGraph(stacks, open, parents, children, builds, leavesFirst, twins)}
     <div class="pr-detail" hidden></div>
     ${canClose.length ? `<h3 class="group-h">Can close <span>${canClose.length} PRs whose work is already on a main branch</span></h3>
-      <div class="chips">${canClose.map((k) => prChip(k, open[k], builds)).join("")}</div>` : ""}
+      <div class="chips">${canClose.map((k) => prChip(k, open[k], builds, twins[k])).join("")}</div>` : ""}
     <h3 class="group-h">Other open PRs <span>${loose.length} PRs that no other PR needs, by target branch</span></h3>
     ${looseHtml}
     ${closed.length ? `<h3 class="group-h">Builds of closed PRs <span>${closed.length} still in the update list</span></h3>
@@ -922,6 +1008,8 @@ function renderPrs(data, channels) {
     const kids = Object.entries(parents).filter(([, es]) => es.some((e) => e.to === k)).map(([c]) => c);
     detail.hidden = false;
     detail.innerHTML = prRow(k, open[k], 0, via, also, builds)
+      + (twins[k] || []).map((t) => `<p class="sub-list">${sameBranch[t] ? "Same branch" : "Each text names the other"}: ${prLink(t)} ${esc(open[t].title)}
+        · into <code>${esc(repoOwner(open[t].repo))}:${esc(open[t].base)}</code></p>`).join("")
       + (kids.length ? `<p class="sub-list">Needed by: ${kids.map(prLink).join(", ")}</p>` : "");
     // Under the chips of the PR, or under the graph.
     const chip = list.querySelector(`.chip[data-k="${CSS.escape(k)}"]`);
@@ -929,7 +1017,7 @@ function renderPrs(data, channels) {
   };
   list.onclick = (ev) => {
     const hit = ev.target.closest("[data-k]");
-    if (hit && open[hit.dataset.k]) show(hit.dataset.k);
+    if (hit && open[hit.dataset.k]) show(lead(hit.dataset.k));
   };
 }
 

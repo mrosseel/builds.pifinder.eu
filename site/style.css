@@ -319,9 +319,12 @@ main { min-height: calc(100vh - 42px); }
 .legend .lb.st-draft { border-style: dashed; border-color: var(--muted); }
 .legend .lb.st-stale { opacity: 0.45; }
 
-.graph-wrap { overflow-x: auto; padding-bottom: 4px; }
+/* The graph can use the empty space right of the page column. */
+.graph-wrap { overflow-x: auto; padding-bottom: 4px; margin-right: min(0px, calc(50% - 50vw + 16px)); }
 .graph { display: block; font-family: var(--sans); }
 .graph .edge { fill: none; stroke: var(--line-2); stroke-width: 1.5; }
+.graph .edge.trunk { stroke: var(--faint); }
+.graph .node.twin .nk { font-size: 10.5px; }
 .graph .edge.base { stroke: var(--faint); }
 .graph .edge.contains { stroke: var(--faint); stroke-dasharray: 5 3; }
 .graph .edge.text { stroke: var(--faint); stroke-dasharray: 1.5 3; }
